@@ -11,7 +11,7 @@ It is the slim sibling of [Code Conductor](https://github.com/saulpatinojr/Proj-
 | | **Code Workflow** (this repo) | **Code Conductor** |
 |---|---|---|
 | Where coordination happens | Inside one AI client, through its native subagents | Across clients: launches Claude, Codex, Kiro and others and coordinates between them |
-| Setup | `install.ps1` / `install.sh` plus Python 3.8+ | Node 22+, APM 0.30.0, Git, GitHub CLI, VS Code extension or `cc` CLI |
+| Setup | `install.ps1` / `install.sh` plus Python 3.8+ | Node 22+, APM 0.40.0, Git, GitHub CLI, VS Code extension or `cc` CLI |
 | Governance | Handoff contract, evidence hashing, deterministic gates, opt-in stop guard | Risk classes R0–R4, different-provider challengers, worktrees, blocking gates, human approval |
 | Best for | One developer or one engagement that wants structured delegation today | Teams and client work needing independent multi-vendor review and an audit trail |
 
