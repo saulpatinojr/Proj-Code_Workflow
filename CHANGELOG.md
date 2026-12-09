@@ -32,6 +32,7 @@ Pre-alpha rebrand as **Code Workflow**, the slim, in-client sibling of Code Cond
 - `orchestration/generate.py` now also generates GitHub Copilot's orchestration (`agentic-orchestrator-github-copilot` in `~/.copilot/agents`, for Copilot CLI, the GitHub Copilot app and VS Code, plus `~/.copilot/instructions/code-workflow.instructions.md`) and Codex's (`agentic-orchestrator-openai-codex.toml` in `~/.codex/agents`). Copilot gets the six workflow skills in `~/.copilot/skills`, and Codex in `~/.agents/skills`; both get hook files in the pack home that are written but not turned on. Because the GitHub Copilot app does not use `~/.agents/skills` in place, the generator also mirrors every pack skill APM put there into `~/.copilot/skills`, keeps the copies in step with APM, and adopts identical copies the app already made. `--client github-copilot` and `--client codex` select them.
 
 - `orchestration/deploy.py`: one unattended run that installs or refreshes the agent packs with APM (it must be exactly the version Proj-Agent_Packs pins, 0.40.0), then runs the generator. `--dry-run` shows both steps and writes nothing; the first failure stops the run.
+- `orchestration/generate.py --replace-mirror`: backs up, then replaces, Copilot skill copies that Code Workflow did not write (usually the app's own copies of an older APM version, which skipped the whole mirror), under `<pack home>/backup/<time>/`. A copy Code Workflow wrote and you edited is never replaced. Without the flag, the conflict report now says how to resolve it.
 
 ### Changed
 

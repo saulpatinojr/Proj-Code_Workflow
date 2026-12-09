@@ -11,6 +11,8 @@ agents installed in that client (decision 2).
   python orchestration/generate.py --dry-run             show what would change; write nothing
   python orchestration/generate.py --replace-legacy      back up, then replace, what the earlier
                                                          per-repository installer put in the profile
+  python orchestration/generate.py --replace-mirror      back up, then replace, Copilot skill copies the
+                                                         app made that differ from APM's current ones
 
 What it writes:
   <pack home>/tooling/workflow.py, hooks/claude_event.py   the controller and hook, once per computer
@@ -107,24 +109,33 @@ def generate_client(client: str, args: argparse.Namespace, pack: Path, manifest:
         for kind, path, _data in actions:
             if kind == "unchanged":
                 manifest[path.as_posix()] = dict(manifest.get(path.as_posix(), {}), owner=client)
-        return mirror_client_skills(client, args, manifest)
+        return mirror_client_skills(client, args, manifest, pack, stamp)
     if legacy and args.replace_legacy:
         destination = pack / "backup" / stamp / client
         safe_files.remove_legacy(legacy, home, destination)
         print(f"  Backup: {destination.as_posix()}")
     safe_files.apply(actions, manifest, client, home)
     print(f"  Start it with: {module.CLIENT['start']}")
-    return mirror_client_skills(client, args, manifest)
+    return mirror_client_skills(client, args, manifest, pack, stamp)
 
 
-def mirror_client_skills(client: str, args: argparse.Namespace, manifest: dict) -> bool:
+def mirror_client_skills(client: str, args: argparse.Namespace, manifest: dict, pack: Path, stamp: str) -> bool:
     """Copy pack skills into a client that does not read where APM puts them (GitHub Copilot). A separate owner,
-    so a conflict here is reported without blocking the orchestrator. False on conflicts."""
+    so a conflict here is reported without blocking the orchestrator. False on conflicts. With --replace-mirror,
+    copies Code Workflow never wrote (usually the app's own, made from an older APM version) are backed up under
+    <pack home>/backup/<time>/ and replaced; copies it wrote and somebody edited are never replaced."""
     module, home = CLIENTS[client], client_home(client)
     if not hasattr(module, "mirror"):
         return True
     owner = f"{client}-skills"
-    actions, conflicts = safe_files.decide(module.mirror(home), owner, manifest, [], False)
+    planned = module.mirror(home)
+    actions, conflicts = safe_files.decide(planned, owner, manifest, [], False)
+    foreign = sum(1 for _path, reason in conflicts if reason == safe_files.FOREIGN_REASON)
+    replaced = []
+    if conflicts and args.replace_mirror:
+        replacements, conflicts = safe_files.adopt_foreign(planned, conflicts)
+        actions += replacements
+        replaced = [path for _kind, path, _data in replacements]
     changed = [a for a in actions if a[0] != "unchanged"]
     print(f"{module.CLIENT['label']} pack skills mirror: {len(changed)} change(s), "
           f"{len(actions) - len(changed)} unchanged, {len(conflicts)} conflict(s)")
@@ -134,7 +145,15 @@ def mirror_client_skills(client: str, args: argparse.Namespace, manifest: dict) 
         print(f"  CONFLICT  {path.as_posix()}: {reason}")
     if conflicts:
         print(f"  No pack skills were mirrored for {module.CLIENT['label']}.")
+        if foreign and not args.replace_mirror:
+            print(f"  {foreign} of the conflicts are copies Code Workflow did not write, usually made by the app from an older "
+                  "APM version. Run again with --replace-mirror to back them up and replace them.")
         return False
+    if replaced:
+        destination = pack / "backup" / stamp / owner
+        print(f"  Backup of the {len(replaced)} replaced copies: {destination.as_posix()}")
+        if not args.dry_run:
+            safe_files.back_up(replaced, home, destination)
     if not args.dry_run:
         safe_files.apply(actions, manifest, owner, home)
     return True
@@ -157,6 +176,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true", help="report what would change and write nothing")
     parser.add_argument("--replace-legacy", action="store_true",
                         help="back up, then replace, files the earlier per-repository installer put in the profile")
+    parser.add_argument("--replace-mirror", action="store_true",
+                        help="back up, then replace, Copilot skill copies that Code Workflow did not write "
+                             "and that differ from APM's current ones")
     parser.add_argument("--python", default="python" if os.name == "nt" else "python3",
                         help="interpreter name the generated commands use (default: python on Windows, python3 elsewhere)")
     return parser.parse_args()

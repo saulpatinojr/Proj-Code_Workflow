@@ -371,9 +371,47 @@ class CopilotAndCodexTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("not written by Code Workflow", result.stdout)
         self.assertIn("No pack skills were mirrored", result.stdout)
+        self.assertIn("--replace-mirror", result.stdout)
         self.assertEqual(mine.read_text(encoding="utf-8"), "my own edit\n")
         self.assertFalse((self.p.copilot / "skills" / "python-packaging" / "assets").exists())
         self.assertTrue((self.p.copilot / "agents" / f"{COPILOT_ORCHESTRATOR}.agent.md").is_file())
+
+    def test_replace_mirror_backs_up_and_replaces_a_stale_copy(self):
+        source = self.add_pack_skill("python-packaging")
+        stale = self.p.write(self.p.copilot / "skills" / "python-packaging" / "SKILL.md", "an older copy\n")
+        result = self.p.generate("--client", "github-copilot", "--replace-mirror")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(stale.read_bytes(), (source / "SKILL.md").read_bytes())
+        backups = list((self.p.pack / "backup").glob("*/github-copilot-skills/skills/python-packaging/SKILL.md"))
+        self.assertEqual(len(backups), 1, result.stdout)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "an older copy\n")
+        self.assertEqual(self.p.manifest()[stale.as_posix()]["owner"], "github-copilot-skills")
+        again = self.p.generate("--client", "github-copilot")
+        self.assertIn("pack skills mirror: 0 change(s)", again.stdout)
+        self.assertEqual(len(list((self.p.pack / "backup").glob("*"))), 1)
+
+    def test_replace_mirror_never_replaces_a_copy_that_was_written_and_then_edited(self):
+        source = self.add_pack_skill("python-packaging")
+        self.p.generate("--client", "github-copilot")
+        copy = self.p.copilot / "skills" / "python-packaging" / "SKILL.md"
+        copy.write_text("my edit of a copy Code Workflow wrote\n", encoding="utf-8")
+        (source / "SKILL.md").write_text("---\nname: python-packaging\ndescription: v2\n---\nnew\n", encoding="utf-8")
+        result = self.p.generate("--client", "github-copilot", "--replace-mirror")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed since Code Workflow wrote it", result.stdout)
+        self.assertEqual(copy.read_text(encoding="utf-8"), "my edit of a copy Code Workflow wrote\n")
+        self.assertFalse((self.p.pack / "backup").exists())
+
+    def test_replace_mirror_dry_run_reports_and_writes_nothing(self):
+        self.add_pack_skill("python-packaging")
+        self.p.write(self.p.copilot / "skills" / "python-packaging" / "SKILL.md", "an older copy\n")
+        before = self.p.snapshot()
+        result = self.p.generate("--client", "github-copilot", "--replace-mirror", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("replace", result.stdout)
+        self.assertIn("Backup of the 1 replaced copies", result.stdout)
+        self.assertEqual(self.p.snapshot(), before)
+        self.assertFalse((self.p.pack / "backup").exists())
 
     def test_dry_run_reports_the_mirror_and_writes_nothing(self):
         self.add_pack_skill("python-packaging")

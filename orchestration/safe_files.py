@@ -11,6 +11,7 @@ from pathlib import Path
 
 LEGACY_REASON = ("installed by the earlier per-repository installer; "
                  "run with --replace-legacy to back it up and replace it")
+FOREIGN_REASON = "not written by Code Workflow"
 
 
 def sha(data: bytes) -> str:
@@ -43,7 +44,7 @@ def judge_existing(current: str, wanted: str, recorded: str | None, in_legacy: b
     if recorded:
         reason = "changed since Code Workflow wrote it"
     else:
-        reason = LEGACY_REASON if in_legacy else "not written by Code Workflow"
+        reason = LEGACY_REASON if in_legacy else FOREIGN_REASON
     return None, reason
 
 
@@ -81,6 +82,27 @@ def decide(planned: dict, owner: str, manifest: dict, legacy: list, replace_lega
         else:
             conflicts.append((path, reason))
     return actions + stale_actions(planned, owner, manifest), conflicts
+
+
+def adopt_foreign(planned: dict, conflicts: list):
+    """Split conflicts for a replace-on-request run: a file Code Workflow never wrote may be replaced, with the
+    planned bytes, once it is backed up. A file it wrote and somebody edited since, or a folder in the way, stays a
+    conflict, so no edit of ours is ever lost. Returns (replace actions, remaining conflicts)."""
+    actions, remaining = [], []
+    for path, reason in conflicts:
+        if reason == FOREIGN_REASON:
+            actions.append(("replace", path, planned[path]))
+        else:
+            remaining.append((path, reason))
+    return actions, remaining
+
+
+def back_up(paths: list, home: Path, destination: Path) -> None:
+    """Copy each existing file under destination, keeping its path below the client home."""
+    for path in paths:
+        target = destination / path.relative_to(home)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
 
 
 def remove_legacy(legacy: list, home: Path, destination: Path) -> None:
