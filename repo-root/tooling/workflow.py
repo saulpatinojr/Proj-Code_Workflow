@@ -64,6 +64,8 @@ SKILL_SETS = (
 def is_orchestrator(name: str) -> bool:
     """Orchestrators coordinate; they are never registered as specialists."""
     return name == LEGACY_ORCHESTRATOR or name.startswith(ORCHESTRATOR_PREFIX)
+
+
 AGENTIC_GITIGNORE = (
     "# Code Workflow runtime state. Workflow records (workflows/) are committable evidence;\n"
     "# audit logs, discovery caches, and the active pointer are machine-local.\n"
@@ -235,6 +237,7 @@ CLIENT_IDS = tuple(client for client, *_ in ECOSYSTEMS)
 def user_agents_dir(env_var: str, default: str) -> Path:
     moved = os.environ.get(env_var)
     return (Path(moved) if moved else Path.home() / default) / "agents"
+
 
 # Maps a client ecosystem to Code Conductor's provider/harness identifiers for export.
 CLIENT_IDENTITY = {
