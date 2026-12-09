@@ -95,7 +95,7 @@ All commands run from inside the repository. Use `python3` on macOS/Linux and `p
 | `workflow.py init --mode one\|selected\|all --objective "..." [--risk R0-R4] [--acceptance "a; b"] [--require-gates] [--enforce-stop]` | Create the workflow record before delegating |
 | `workflow.py gates --workflow <id>` | Run deterministic checks (Terraform, Ansible, npm, pytest, or custom `tooling/gates.json`); output logged with sha256 |
 | `workflow.py validate --workflow <id> [--check]` | Validate handoffs, evidence paths and hashes, and gates |
-| `workflow.py export --workflow <id>` | Write `run-manifest.json` in Code Conductor's `RunManifest` shape; bring it under Code Conductor review with `cc import` |
+| `workflow.py export --workflow <id>` | Write `run-manifest.json` in Code Conductor's `RunManifest` shape; bring it under Code Conductor review with `ccon import` |
 | `workflow.py doctor` | Check install health: clients, skills, hooks, registry freshness, gitignore |
 
 Custom gates go in `tooling/gates.json`, for example: `{"disable": ["node"], "profiles": {"bicep": {"detect": {"any_suffix": [".bicep"]}, "gates": [{"id": "bicep-build", "command": ["az", "bicep", "build", "--file", "main.bicep"]}]}}}`. A missing tool is recorded as `skipped`, never silently passed. With `--require-gates`, a skipped blocking gate blocks validation.
