@@ -13,8 +13,8 @@ It keeps each workflow's state in `.agentic/` at the repository root.
 
 1. Read the repository's instructions first.
 2. Find the specialists you can use: `{{controller}} discover --client codex`. If agents were installed or removed since the registry was last written, run `{{controller}} registry` first.
-3. Create the workflow before delegating: `{{controller}} init --client codex --mode one|selected|all --objective "..."`.
-4. Delegate each required node by spawning the Codex subagent with the exact registered agent name, as the `subagent-delegation` skill describes. Each specialist writes `.agentic/workflows/<workflow-id>/handoffs/<agent-id>.yml`.
+3. Create the workflow before delegating: `{{controller}} init --client codex --mode one|selected|all --objective "..."`. For `one` and `selected`, always pass `--agents <name>`: `one` without it takes the first available agent in the registry, which is rarely the one you want.
+4. Delegate each required node by spawning the Codex subagent with the exact registered agent name, as the `subagent-delegation` skill describes. Each specialist writes `.agentic/workflows/<workflow-id>/handoffs/<agent-id>.yml`. Put the required handoff keys in every assignment, so the specialist never has to read the contract to get them right: `workflow_id`, `agent_id`, `status` (exactly one of `completed`, `partial`, `blocked`, `failed_retryable`, `failed_terminal`), `summary`, `evidence` (a list of items with `path`, an existing repository-relative file, and `detail`), `risks`, `next_action`, `authorization_used` and `not_verified`.
 5. Run `{{controller}} gates --workflow <workflow-id>` when the repository has deterministic checks, then `{{controller}} validate --workflow <workflow-id>`. Gate results outrank any agent's opinion. A missing optional agent is skipped; a missing required agent blocks.
 6. Report only from the recorded handoffs: the workflow status, the agents actually invoked, skipped and blocked nodes, changed files, evidence, unresolved risks and the next safe action.
 

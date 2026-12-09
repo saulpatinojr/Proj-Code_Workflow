@@ -528,6 +528,17 @@ class TemplateTests(unittest.TestCase):
             used = set(re.findall(r"\{\{([a-z_]+)\}\}", path.read_text(encoding="utf-8")))
             self.assertLessEqual(used, PLACEHOLDERS, path)
 
+    def test_every_orchestrator_briefs_the_handoff_keys_without_loading_a_skill(self):
+        # Claude Code preloads the dispatch skill; Codex and Copilot only load it on request, so each
+        # template must carry the required keys and allowed statuses itself.
+        for rel in ("claude-code/agent.md", "github-copilot/agent.md", "codex/agent.toml"):
+            text = (TEMPLATES / rel).read_text(encoding="utf-8")
+            for token in ("`workflow_id`", "`agent_id`", "`status`", "`summary`", "`evidence`", "`risks`",
+                          "`next_action`", "`authorization_used`", "`not_verified`", "`completed`", "`partial`",
+                          "`blocked`", "`failed_retryable`", "`failed_terminal`", "an existing repository-relative file",
+                          "always pass `--agents <name>`"):
+                self.assertIn(token, text, f"{rel} lacks {token}")
+
     def test_orchestrator_carries_the_roles_without_a_readiness_verdict(self):
         reference = (SKILLS / "agentic-workflow-dispatch" / "references" / "roles-and-stances.md").read_text(encoding="utf-8")
         for stance in ("constructive", "critical", "neutral"):
