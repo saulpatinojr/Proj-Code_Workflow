@@ -431,6 +431,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(broken.returncode, 1)
         self.assertIn("not installed for any client", broken.stdout)
 
+    def test_doctor_finds_the_controller_in_the_pack_home_not_the_repository(self):
+        sb = self.sb
+        pack = sb.base / "pack"
+        shutil.move(str(sb.repo / "tooling"), str(pack / "tooling"))
+        shutil.move(str(sb.repo / "hooks"), str(pack / "hooks"))
+        proc = subprocess.run([sys.executable, str(pack / "tooling" / "workflow.py"), "--root", str(sb.repo), "doctor"],
+                              cwd=sb.repo, env=sb.env(), capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertNotIn("ERROR", proc.stdout)
+        self.assertIn("OK    hook script", proc.stdout)
+        shutil.move(str(pack / "hooks"), str(sb.base / "hooks-aside"))
+        broken = subprocess.run([sys.executable, str(pack / "tooling" / "workflow.py"), "--root", str(sb.repo), "doctor"],
+                                cwd=sb.repo, env=sb.env(), capture_output=True, text=True)
+        self.assertEqual(broken.returncode, 1)
+        self.assertIn("ERROR hook script", broken.stdout)
+
     def test_registry_reads_wrapped_descriptions_and_trims_at_a_word(self):
         sb = self.sb
         sb.write(".claude/agents/wrapped.md", "---\nname: wrapped-agent\ndescription: Reviews infrastructure changes\n"

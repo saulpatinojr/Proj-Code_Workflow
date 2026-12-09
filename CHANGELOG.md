@@ -29,7 +29,9 @@ Pre-alpha rebrand as **Code Workflow**, the slim, in-client sibling of Code Cond
 - README, CHANGELOG, LICENSE, and an uninstall section in PLACEMENT.md.
 - `orchestration/generate.py`: generates each client's orchestration in the user profile from templates. The first template is Claude Code: the orchestrator `agentic-orchestrator-anthropic-claude-code` (listing the specialists installed in Claude Code), six client-neutral workflow skills, a short rule, and hook configuration that is written but not turned on. The controller and hook are installed once in `~/.code-workflow/`. The generator is deterministic, records every file it writes with its sha256, never overwrites a file it did not write or that was changed since, and replaces the earlier installer's files only with `--replace-legacy`, after a backup. See `orchestration/README.md`.
 - `discover --client` and `init --client`: an orchestrator counts only the agents its own client can run; the client is recorded in `WORKFLOW.json`.
-- `orchestration/generate.py` now also generates GitHub Copilot's orchestration (`agentic-orchestrator-github-copilot` in `~/.copilot/agents`, for Copilot CLI, the GitHub Copilot app and VS Code, plus `~/.copilot/instructions/code-workflow.instructions.md`) and Codex's (`agentic-orchestrator-openai-codex.toml` in `~/.codex/agents`). Both share the six workflow skills in `~/.agents/skills` and get hook files in the pack home that are written but not turned on. `--client github-copilot` and `--client codex` select them.
+- `orchestration/generate.py` now also generates GitHub Copilot's orchestration (`agentic-orchestrator-github-copilot` in `~/.copilot/agents`, for Copilot CLI, the GitHub Copilot app and VS Code, plus `~/.copilot/instructions/code-workflow.instructions.md`) and Codex's (`agentic-orchestrator-openai-codex.toml` in `~/.codex/agents`). Copilot gets the six workflow skills in `~/.copilot/skills`, and Codex in `~/.agents/skills`; both get hook files in the pack home that are written but not turned on. Because the GitHub Copilot app does not use `~/.agents/skills` in place, the generator also mirrors every pack skill APM put there into `~/.copilot/skills`, keeps the copies in step with APM, and adopts identical copies the app already made. `--client github-copilot` and `--client codex` select them.
+
+- `orchestration/deploy.py`: one unattended run that installs or refreshes the agent packs with APM (it must be exactly the version Proj-Agent_Packs pins, 0.40.0), then runs the generator. `--dry-run` shows both steps and writes nothing; the first failure stops the run.
 
 ### Changed
 
@@ -53,6 +55,7 @@ Pre-alpha rebrand as **Code Workflow**, the slim, in-client sibling of Code Cond
 - Both installers keep the first `settings.json.backup-orchestrator`, so a re-run no longer replaces the backup of your original settings.
 - A re-run no longer offers to overwrite the generated `tooling/agent-registry.yml`.
 - `doctor` says when hooks or the AGENTS.md section are absent, instead of printing the "present" wording at INFO level.
+- `doctor` looks for the controller and its hook beside the script that is running, not inside the repository being inspected. With the user-level install no repository holds copies, so it reported two false errors in every repository.
 
 ### Carried forward from 3.1 (re-verified against client docs 2026-10-08)
 

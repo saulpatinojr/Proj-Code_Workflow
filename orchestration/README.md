@@ -14,6 +14,15 @@ python orchestration/generate.py --replace-legacy   # first run on a computer wh
 
 Use `python3` on macOS. Add `--client claude-code`, `--client github-copilot` or `--client codex` (repeatable) to generate for chosen clients only; by default every detected client is generated. The pack home is `~/.code-workflow`, or `CODE_WORKFLOW_HOME`; each client's folder follows its own variable when it is set: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME`, `CODEX_HOME`.
 
+## Deploy everything in one run
+
+```bash
+python orchestration/deploy.py --dry-run   # show what APM and the generator would change; write nothing
+python orchestration/deploy.py             # install or refresh the packs with APM, then generate
+```
+
+It stops at the first failure, never prompts, and changes no client permission. APM must be on PATH and be exactly the version in `deploy.py` (`APM_VERSION`, kept equal to `Proj-Agent_Packs/tooling/apm-version.txt`). The test `test_pinned_version_matches_the_setup_design` fails when the two disagree.
+
 ## What it writes
 
 | Where | What |
@@ -27,7 +36,8 @@ Use `python3` on macOS. Add `--client claude-code`, `--client github-copilot` or
 | `~/.copilot/agents/agentic-orchestrator-github-copilot.agent.md` | Copilot's orchestrator, listing the specialists installed in Copilot |
 | `~/.copilot/instructions/code-workflow.instructions.md` | Instructions (`applyTo: "**"`) that tell every Copilot session the orchestrator exists |
 | `~/.codex/agents/agentic-orchestrator-openai-codex.toml` | Codex's orchestrator, listing the specialists installed in Codex |
-| `~/.agents/skills/` | The six workflow skills, one copy shared by Copilot and Codex. When `COPILOT_HOME` is set, Copilot gets its own copy in `$COPILOT_HOME/skills/`, because Copilot CLI then stops reading `~/.agents/skills` |
+| `~/.copilot/skills/` | The six workflow skills for Copilot, plus a byte-for-byte mirror of every pack skill APM put in `~/.agents/skills`. The GitHub Copilot app (1.1.34) does not use `~/.agents/skills` in place; it only offers to copy them in, so the generator does that copy. The mirror is recorded under its own owner, `github-copilot-skills`: it follows APM's updates and removals, adopts identical copies the app already made, and a conflict in it is reported without blocking the orchestrator |
+| `~/.agents/skills/` | The six workflow skills for Codex, which reads only this folder for user skills |
 | `~/.code-workflow/hooks/github-copilot.hooks.json`, `~/.code-workflow/hooks/codex.hooks.json` | Copilot's and Codex's hook files, ready to copy into `~/.copilot/hooks/` or `~/.codex/hooks.json` but not turned on |
 | `~/.code-workflow/generated.json` | Every file written, with its sha256 |
 
@@ -53,6 +63,8 @@ To undo, delete the files listed in `~/.code-workflow/generated.json`, then copy
 - **Copilot CLI:** `copilot --agent agentic-orchestrator-github-copilot`, or `/agent` in a session.
 - **VS Code:** pick it in the chat agent dropdown. VS Code's Copilot harness reads `~/.copilot/agents` only when `github.copilot.chat.cli.customAgents.enabled` is on, and that setting defaults to off.
 - It delegates with Copilot's `agent` tool, only to agents installed in Copilot: every controller call passes `--client github-copilot`. `include-custom-instructions: true` lets it read the repository's `AGENTS.md` when it runs as a subagent.
+- The controller lives in `~/.code-workflow`, outside the repository, so Copilot asks before it runs. In prompt mode (`copilot -p`) nobody can answer and the controller is refused; pass `--add-dir ~/.code-workflow`.
+- **Local models:** Copilot CLI runs any OpenAI-compatible endpoint (BYOK). For LM Studio: `COPILOT_PROVIDER_BASE_URL=http://localhost:1234/v1` (the OpenAI-compatible path, not LM Studio's native `/api/v1`), `COPILOT_MODEL=<model id>`, and `COPILOT_PROVIDER_MAX_PROMPT_TOKENS` / `COPILOT_PROVIDER_MAX_OUTPUT_TOKENS`, because Copilot does not know a local model's limits.
 
 ## Using the Codex orchestrator
 

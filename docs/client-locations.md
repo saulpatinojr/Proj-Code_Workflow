@@ -59,14 +59,14 @@ Several surfaces run the same engine and therefore read the same home folder.
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/<name>/SKILL.md` | `.claude/skills/` from the working directory up to the repository root | Every frontmatter field is optional; `name` defaults to the folder name. The folder names `synced` and `anthropic-skills` are reserved. Personal skills win over project skills. |
 | Codex | `~/.agents/skills/<name>/SKILL.md` | `.agents/skills/` from the working directory up to the repository root | `name` and `description` are required. `~/.codex/skills` is deprecated but still loaded. The user path follows `$HOME`, not `CODEX_HOME`. |
-| Copilot CLI and the Copilot app | `~/.copilot/skills/` and `~/.agents/skills/` | `.github/skills/`, `.agents/skills/`, `.claude/skills/` | `~/.claude/skills` is not read. `~/.agents/skills` stops being read when `COPILOT_HOME` or `--config-dir` is set. Name up to 64 characters, description up to 1024. |
+| Copilot CLI and the Copilot app | `~/.copilot/skills/` and `~/.agents/skills/` | `.github/skills/`, `.agents/skills/`, `.claude/skills/` | `~/.claude/skills` is not read. `~/.agents/skills` stops being read when `COPILOT_HOME` or `--config-dir` is set. Name up to 64 characters, description up to 1024. Observed 2026-10-30, Copilot app 1.1.34 on Windows: the app does not use `~/.agents/skills` in place; Settings offers **Install from .agents**, which copies each skill into `~/.copilot/skills`. Install Copilot skills into `~/.copilot/skills`. |
 | VS Code | `~/.copilot/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | `.github/skills/`, `.claude/skills/`, `.agents/skills/` | The name uses lowercase letters, digits and hyphens and equals the folder name. The docs do not say which harness reads `~/.claude/skills`. |
 | Kiro IDE and CLI | `~/.kiro/skills/<name>/SKILL.md` | `.kiro/skills/` | `name`, equal to the folder name, and `description` are required. No other tool's skill folder is read. |
 | Antigravity App and IDE | `~/.gemini/config/skills/<name>/`; the IDE also reads the legacy `~/.gemini/antigravity/skills/` | `.agents/skills/`, legacy `.agent/skills/` | `description` is required, `name` is optional. `~/.agents/skills` is not documented. |
 | Antigravity CLI | `~/.gemini/antigravity-cli/skills/<name>/` | `.agents/skills/` | Other Antigravity pages give `~/.gemini/config/skills/` without naming a surface. |
 | Gemini CLI | `~/.gemini/skills/<name>/SKILL.md` or `~/.agents/skills/` | | The `.agents/skills` alias takes precedence over `.gemini/skills`. |
 
-**Reach of the shared folder.** `~/.agents/skills` serves Codex, Copilot CLI, the Copilot app and VS Code. Claude Code, Kiro and Antigravity do not read it, so a skill meant for every client must also be installed into `~/.claude/skills`, `~/.kiro/skills` and `~/.gemini/config/skills`.
+**Reach of the shared folder.** `~/.agents/skills` serves Codex, Copilot CLI and VS Code, but not the Copilot app in place (see the Copilot row), so Copilot skills also go into `~/.copilot/skills`. Claude Code, Kiro and Antigravity do not read it, so a skill meant for every client must also be installed into `~/.claude/skills`, `~/.kiro/skills` and `~/.gemini/config/skills`.
 
 ## Instructions that apply to every repository
 
@@ -187,7 +187,7 @@ Verified 2026-10-18 against microsoft.github.io/apm and the installed CLI 0.33.0
 - Permissions live in `~/.kiro/settings/permissions.yaml`, with per-workspace copies under `~/.kiro/workspace-roots/`, so a cloned repository cannot add permission rules. CLI settings live in `~/.kiro/settings/cli.json`.
 
 **GitHub Copilot app**
-- Built on Copilot CLI: skills and MCP servers configured for Copilot CLI or the repository are available automatically.
+- Built on Copilot CLI: skills and MCP servers configured for Copilot CLI or the repository are available automatically, according to GitHub's docs. Observed with app 1.1.34: skills in `~/.agents/skills` are not; the app offers to copy them into `~/.copilot/skills` instead.
 - Canvas extensions live in `~/.copilot/extensions` and `.github/extensions`.
 
 ## GitHub Copilot code review (on GitHub.com)

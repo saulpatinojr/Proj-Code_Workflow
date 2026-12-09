@@ -293,7 +293,8 @@ class CopilotAndCodexTests(unittest.TestCase):
         instructions = (self.p.copilot / "instructions" / "code-workflow.instructions.md").read_text(encoding="utf-8")
         self.assertEqual(frontmatter(instructions)["applyTo"], '"**"')
         self.assertIn(f"copilot --agent {COPILOT_ORCHESTRATOR}", instructions)
-        self.assert_shared_skills(self.p.shared_skills())
+        self.assert_shared_skills(self.p.copilot / "skills")
+        self.assertFalse(self.p.shared_skills().exists())
         self.assertFalse((self.p.codex / "agents" / f"{CODEX_ORCHESTRATOR}.toml").exists())
         self.assertFalse((self.p.claude / "agents" / f"{ORCHESTRATOR}.md").exists())
 
@@ -318,6 +319,69 @@ class CopilotAndCodexTests(unittest.TestCase):
         self.assertIn("`github-expert-engineer`", agent)
         self.assert_shared_skills(moved / "skills")
         self.assertFalse(self.p.shared_skills().exists())
+
+    def add_pack_skill(self, name: str, extra: bytes = b"\x00\x01binary") -> Path:
+        folder = self.p.shared_skills() / name
+        self.p.write(folder / "SKILL.md", f"---\nname: {name}\ndescription: A pack skill\n---\nbody\n")
+        (folder / "assets").mkdir(parents=True, exist_ok=True)
+        (folder / "assets" / "icon.bin").write_bytes(extra)
+        return folder
+
+    def test_pack_skills_are_mirrored_into_copilot(self):
+        source = self.add_pack_skill("terraform-core-and-style")
+        self.p.write(self.p.shared_skills() / "not-a-skill" / "notes.txt", "no SKILL.md here\n")
+        result = self.p.generate("--client", "github-copilot")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("pack skills mirror: 2 change(s)", result.stdout)
+        copy = self.p.copilot / "skills" / "terraform-core-and-style"
+        self.assertEqual((copy / "SKILL.md").read_bytes(), (source / "SKILL.md").read_bytes())
+        self.assertEqual((copy / "assets" / "icon.bin").read_bytes(), b"\x00\x01binary")
+        self.assertFalse((self.p.copilot / "skills" / "not-a-skill").exists())
+        owners = {Path(k).relative_to(self.p.copilot).as_posix(): v["owner"] for k, v in self.p.manifest().items()
+                  if k.startswith(self.p.copilot.as_posix() + "/skills/")}
+        self.assertEqual(owners["skills/terraform-core-and-style/SKILL.md"], "github-copilot-skills")
+        self.assertEqual(owners["skills/subagent-delegation/SKILL.md"], "github-copilot")
+
+    def test_mirror_follows_pack_updates_and_removals(self):
+        source = self.add_pack_skill("docker-review")
+        self.p.generate("--client", "github-copilot")
+        (source / "SKILL.md").write_text("---\nname: docker-review\ndescription: v2\n---\nnew\n", encoding="utf-8")
+        updated = self.p.generate("--client", "github-copilot")
+        self.assertEqual(updated.returncode, 0, updated.stdout + updated.stderr)
+        self.assertIn("description: v2", (self.p.copilot / "skills" / "docker-review" / "SKILL.md").read_text("utf-8"))
+        shutil.rmtree(source)
+        removed = self.p.generate("--client", "github-copilot")
+        self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)
+        self.assertFalse((self.p.copilot / "skills" / "docker-review").exists())
+        self.assertTrue((self.p.copilot / "skills" / "subagent-delegation" / "SKILL.md").is_file())
+
+    def test_identical_copies_made_by_the_copilot_app_are_adopted(self):
+        source = self.add_pack_skill("python-packaging")
+        shutil.copytree(source, self.p.copilot / "skills" / "python-packaging")  # what "Install from .agents" does
+        result = self.p.generate("--client", "github-copilot")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("pack skills mirror: 0 change(s), 2 unchanged, 0 conflict(s)", result.stdout)
+        self.assertEqual(self.p.manifest()[(self.p.copilot / "skills" / "python-packaging" / "SKILL.md").as_posix()]
+                         ["owner"], "github-copilot-skills")
+
+    def test_a_changed_mirror_copy_is_reported_without_blocking_the_orchestrator(self):
+        self.add_pack_skill("python-packaging")
+        mine = self.p.write(self.p.copilot / "skills" / "python-packaging" / "SKILL.md", "my own edit\n")
+        result = self.p.generate("--client", "github-copilot")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not written by Code Workflow", result.stdout)
+        self.assertIn("No pack skills were mirrored", result.stdout)
+        self.assertEqual(mine.read_text(encoding="utf-8"), "my own edit\n")
+        self.assertFalse((self.p.copilot / "skills" / "python-packaging" / "assets").exists())
+        self.assertTrue((self.p.copilot / "agents" / f"{COPILOT_ORCHESTRATOR}.agent.md").is_file())
+
+    def test_dry_run_reports_the_mirror_and_writes_nothing(self):
+        self.add_pack_skill("python-packaging")
+        before = self.p.snapshot()
+        result = self.p.generate("--client", "github-copilot", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("pack skills mirror: 2 change(s)", result.stdout)
+        self.assertEqual(self.p.snapshot(), before)
 
     def test_generates_the_codex_orchestration(self):
         result = self.p.generate("--client", "codex")
@@ -366,6 +430,25 @@ class CopilotAndCodexTests(unittest.TestCase):
         self.assertEqual(self.p.snapshot(), before)
         for word in ("create", "update", "remove"):
             self.assertNotIn(word, again.stdout)
+
+    def test_dry_run_reports_what_a_real_run_does_when_ownership_moves(self):
+        self.p.generate()
+        manifest_path = self.p.pack / "generated.json"
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        shared = self.p.shared_skills().as_posix() + "/"
+        for key in data["files"]:
+            if key.startswith(shared):  # as an earlier generator version left them: recorded for Copilot
+                data["files"][key]["owner"] = "github-copilot"
+        manifest_path.write_text(json.dumps(data), encoding="utf-8")
+        dry = self.p.generate("--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        self.assertNotIn("remove", dry.stdout)
+        real = self.p.generate()
+        self.assertEqual(real.returncode, 0, real.stdout + real.stderr)
+        self.assertNotIn("remove", real.stdout)
+        self.assert_shared_skills(self.p.shared_skills())
+        owners = {v["owner"] for k, v in self.p.manifest().items() if k.startswith(shared)}
+        self.assertEqual(owners, {"codex"})
 
     def test_legacy_copilot_agent_is_replaced_only_on_request(self):
         legacy = self.p.write(self.p.copilot / "agents" / "claude-agentic-orchestrator.agent.md",

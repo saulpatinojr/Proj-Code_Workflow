@@ -917,8 +917,13 @@ def doctor(args: argparse.Namespace, root: Path) -> int:
 
     add("OK" if sys.version_info >= (3, 8) else "ERROR", f"python {sys.version.split()[0]} (requires 3.8+)")
     add("OK", f"code-workflow {VERSION}; repository root: {root}")
-    for rel in ("tooling/workflow.py", "hooks/claude_event.py"):
-        add("OK" if (root / rel).is_file() else "ERROR", f"repo file {rel}")
+    # The controller and its hook live together in one pack home: ~/.code-workflow for the user-level install,
+    # or the repository itself for the per-repository one. Check where this script actually runs from, not the
+    # repository being inspected, which has no copies when the user-level install serves every repository.
+    controller_home = PACK_HOME.parent
+    add("OK", f"controller {(PACK_HOME / 'workflow.py').as_posix()}")
+    hook = controller_home / "hooks" / "claude_event.py"
+    add("OK" if hook.is_file() else "ERROR", f"hook script {hook.as_posix()}")
     home = Path.home()
     clients = {client: _has_orchestrator((user_agents_dir(env_var, default), root / repo_rel), scan)
                for client, repo_rel, env_var, default, scan in ECOSYSTEMS}

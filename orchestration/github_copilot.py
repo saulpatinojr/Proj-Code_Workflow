@@ -1,10 +1,13 @@
 """GitHub Copilot's orchestration, from templates/github-copilot/: the orchestrator agent, the workflow skills,
 an instructions file, and hook configuration that is written but not turned on. One orchestrator serves every
-surface that reads ~/.copilot: Copilot CLI, the GitHub Copilot app and VS Code's Copilot harness."""
+surface that reads ~/.copilot: Copilot CLI, the GitHub Copilot app and VS Code's Copilot harness.
+
+Skills go to ~/.copilot/skills, the one folder every Copilot surface reads. The GitHub Copilot app (1.1.34) does
+not use ~/.agents/skills in place: it offers to copy them in ("Install from .agents"). APM puts pack skills only in
+~/.agents/skills, so mirror() copies them across until APM deploys them for Copilot itself."""
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import common
@@ -38,10 +41,24 @@ def roster(home: Path) -> list:
     return sorted(found.items())
 
 
-def skills_dir(home: Path) -> Path:
-    """~/.agents/skills reaches Copilot CLI, the app and VS Code, but the CLI stops reading it when COPILOT_HOME
-    is set, so a moved home gets its own copy."""
-    return home / "skills" if os.environ.get(CLIENT["home_env"]) else Path.home() / ".agents" / "skills"
+def shared_skills() -> Path:
+    """Where APM puts pack skills for Copilot and Codex: ~/.agents/skills, which follows the home folder."""
+    return Path.home() / ".agents" / "skills"
+
+
+def mirror(home: Path) -> dict:
+    """Every pack skill in ~/.agents/skills, copied byte for byte into <copilot home>/skills. The workflow skills
+    are left out: plan() writes Copilot's own copy of them."""
+    source, target, own = shared_skills(), home / "skills", set(common.skill_names())
+    files = {}
+    if source.is_dir():
+        for folder in sorted(p for p in source.iterdir() if p.is_dir() and p.name not in own):
+            if not (folder / "SKILL.md").is_file():
+                continue
+            for path in sorted(folder.rglob("*")):
+                if path.is_file() and not path.is_symlink():
+                    files[target / path.relative_to(source)] = path.read_bytes()
+    return files
 
 
 def hook_settings(pack: Path, python: str) -> str:
@@ -71,5 +88,5 @@ def plan(home: Path, pack: Path, python: str, windows: bool) -> dict:
             common.render(common.read_text(TEMPLATES / "instructions.md"), values, "github-copilot/instructions.md"),
         pack / "hooks" / "github-copilot.hooks.json": hook_settings(pack, python),
     }
-    files.update(common.skill_files(skills_dir(home), values))
+    files.update(common.skill_files(home / "skills", values))
     return {path: text.encode("utf-8") for path, text in files.items()}

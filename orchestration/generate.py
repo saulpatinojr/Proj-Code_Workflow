@@ -16,7 +16,8 @@ What it writes:
   <pack home>/tooling/workflow.py, hooks/claude_event.py   the controller and hook, once per computer
   <pack home>/hooks/<client>.settings.json                 hook configuration, ready but not turned on
   <client home>/...                                        the orchestrator agent, its skills and a rule
-                                                           (Codex and Copilot share ~/.agents/skills)
+                                                           (Codex reads ~/.agents/skills; Copilot gets its own
+                                                           copy, plus the pack skills APM put in ~/.agents/skills)
   <pack home>/generated.json                               every file written, with its sha256
 
 The pack home is ~/.code-workflow, or CODE_WORKFLOW_HOME. A client's home follows that client's
@@ -101,13 +102,41 @@ def generate_client(client: str, args: argparse.Namespace, pack: Path, manifest:
     if legacy:
         report_legacy(legacy, args.replace_legacy)
     if args.dry_run:
-        return True
+        # A real run records the files this client keeps, and a later client then sees them as owned here; mirror
+        # that in the unsaved manifest so a dry run reports what a real run would do.
+        for kind, path, _data in actions:
+            if kind == "unchanged":
+                manifest[path.as_posix()] = dict(manifest.get(path.as_posix(), {}), owner=client)
+        return mirror_client_skills(client, args, manifest)
     if legacy and args.replace_legacy:
         destination = pack / "backup" / stamp / client
         safe_files.remove_legacy(legacy, home, destination)
         print(f"  Backup: {destination.as_posix()}")
     safe_files.apply(actions, manifest, client, home)
     print(f"  Start it with: {module.CLIENT['start']}")
+    return mirror_client_skills(client, args, manifest)
+
+
+def mirror_client_skills(client: str, args: argparse.Namespace, manifest: dict) -> bool:
+    """Copy pack skills into a client that does not read where APM puts them (GitHub Copilot). A separate owner,
+    so a conflict here is reported without blocking the orchestrator. False on conflicts."""
+    module, home = CLIENTS[client], client_home(client)
+    if not hasattr(module, "mirror"):
+        return True
+    owner = f"{client}-skills"
+    actions, conflicts = safe_files.decide(module.mirror(home), owner, manifest, [], False)
+    changed = [a for a in actions if a[0] != "unchanged"]
+    print(f"{module.CLIENT['label']} pack skills mirror: {len(changed)} change(s), "
+          f"{len(actions) - len(changed)} unchanged, {len(conflicts)} conflict(s)")
+    for kind, path, _data in changed:
+        print(f"  {kind:<9} {path.as_posix()}")
+    for path, reason in conflicts:
+        print(f"  CONFLICT  {path.as_posix()}: {reason}")
+    if conflicts:
+        print(f"  No pack skills were mirrored for {module.CLIENT['label']}.")
+        return False
+    if not args.dry_run:
+        safe_files.apply(actions, manifest, owner, home)
     return True
 
 
