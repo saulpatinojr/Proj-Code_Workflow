@@ -10,6 +10,7 @@ Built so far: **Claude Code**, **GitHub Copilot** (Copilot CLI, the GitHub Copil
 python orchestration/generate.py --dry-run          # report what would change; write nothing
 python orchestration/generate.py                    # write it
 python orchestration/generate.py --replace-legacy   # first run on a computer where install.ps1 or install.sh was used
+python orchestration/generate.py --replace-mirror   # after APM updates a skill the Copilot app had already copied
 ```
 
 Use `python3` on macOS. Add `--client claude-code`, `--client github-copilot` or `--client codex` (repeatable) to generate for chosen clients only; by default every detected client is generated. The pack home is `~/.code-workflow`, or `CODE_WORKFLOW_HOME`; each client's folder follows its own variable when it is set: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME`, `CODEX_HOME`.
@@ -45,6 +46,7 @@ It stops at the first failure, never prompts, and changes no client permission. 
 
 - A file is written only when it is new, or when this tool wrote it and nobody has changed it since.
 - Anything else, such as a file you edited or one another tool wrote, stops that client and is reported. Nothing is written for that client.
+- A Copilot skill copy that Code Workflow did not write and that differs from APM's current version blocks the whole skills mirror (the orchestrators are unaffected). `--replace-mirror` copies each such file to `~/.code-workflow/backup/<time>/github-copilot-skills/` and replaces it. A copy Code Workflow wrote and you edited is never replaced.
 - Files from the earlier per-repository installer are replaced only with `--replace-legacy`, after a copy is saved in `~/.code-workflow/backup/<time>/`.
 - A file it no longer generates is removed only when it is unchanged.
 - Hooks are written ready to use but never turned on.
