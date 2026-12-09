@@ -451,23 +451,46 @@ def _clean(value: str) -> str:
     return value.strip("\"'")
 
 
+BLOCK_SCALAR = re.compile(r"^[|>][+-]?$")
+
+
 def parse_handoff(text: str) -> dict:
-    """Parse the handoff contract's YAML subset: top-level scalars, lists of scalars, lists of mappings."""
+    """Parse the handoff contract's YAML subset: top-level scalars, lists of scalars, lists of mappings, and
+    block scalars (`key: >` folded, `key: |` literal) at the top level or inside a list item."""
     data: dict = {}
     current_key: str | None = None
     current_item: dict | None = None
+    block: dict | None = None  # the open block scalar: where it goes, its style and indent, and its lines so far
+
+    def close_block() -> None:
+        nonlocal block
+        if block:
+            joiner = " " if block["style"] == ">" else "\n"
+            block["target"][block["key"]] = joiner.join(block["lines"])
+        block = None
+
     for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
+        if not raw.strip():
             continue
         indent = len(raw) - len(raw.lstrip(" "))
         line = raw.strip()
+        if block and indent > block["indent"]:
+            block["lines"].append(line)
+            continue
+        close_block()
+        if line.startswith("#"):
+            continue
         if indent == 0:
             current_item = None
             m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
             if not m:
                 continue
             key, value = m.group(1), m.group(2)
-            if value in ("", "|", ">"):
+            if BLOCK_SCALAR.match(value):
+                data[key] = ""
+                block = {"target": data, "key": key, "style": value[0], "indent": 0, "lines": []}
+                current_key = None
+            elif value == "":
                 data[key] = []
                 current_key = key
             elif value == "[]":
@@ -485,6 +508,8 @@ def parse_handoff(text: str) -> dict:
             if m:
                 current_item = {m.group(1): _clean(m.group(2))}
                 data[current_key].append(current_item)
+                if BLOCK_SCALAR.match(m.group(2)):
+                    block = {"target": current_item, "key": m.group(1), "style": m.group(2)[0], "indent": indent, "lines": []}
             else:
                 current_item = None
                 data[current_key].append(_clean(body))
@@ -492,6 +517,9 @@ def parse_handoff(text: str) -> dict:
             m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
             if m:
                 current_item[m.group(1)] = _clean(m.group(2))
+                if BLOCK_SCALAR.match(m.group(2)):
+                    block = {"target": current_item, "key": m.group(1), "style": m.group(2)[0], "indent": indent, "lines": []}
+    close_block()
     return data
 
 
@@ -575,6 +603,9 @@ def handoff_valid(root: Path, path: Path, node_id: str, workflow_id: str,
     status = data.get("status")
     if isinstance(status, str) and status and status not in HANDOFF_STATUSES:
         errors.append(f"status must be one of {', '.join(HANDOFF_STATUSES)}")
+    if "recorded_by" in data and not (isinstance(data["recorded_by"], str) and is_orchestrator(data["recorded_by"])):
+        errors.append("recorded_by must name an orchestrator: only an orchestrator may record a handoff "
+                      "for a specialist that cannot write files")
     if "evidence" not in data:
         errors.append("evidence section is missing")
     index, path_errors = index_paths(root, _cited_paths(data))
@@ -590,6 +621,13 @@ def handoff_status(path: Path) -> tuple[str, str]:
     """The status and next_action the agent itself reported in its handoff."""
     data = parse_handoff(path.read_text(encoding="utf-8", errors="replace"))
     return str(data.get("status", "")), str(data.get("next_action", ""))
+
+
+def handoff_recorder(path: Path) -> str:
+    """The orchestrator that recorded this handoff from a specialist's reply, or "" when the specialist wrote it."""
+    if not path.is_file():
+        return ""
+    return str(parse_handoff(path.read_text(encoding="utf-8", errors="replace")).get("recorded_by", ""))
 
 
 # ---- deterministic gates ------------------------------------------------------
@@ -782,7 +820,10 @@ def validate_workflow(args: argparse.Namespace, root: Path) -> int:
             node["status"] = "blocked" if node.get("required") else "partial"
             if node.get("required"):
                 errors.extend(f"{node['id']}: {reason}" for reason in reasons)
-        results.append({"agent_id": node["id"], "valid": valid, "reasons": reasons, "evidence_index": index})
+        result = {"agent_id": node["id"], "valid": valid, "reasons": reasons, "evidence_index": index}
+        if valid and handoff_recorder(handoff):
+            result["recorded_by"] = handoff_recorder(handoff)
+        results.append(result)
     errors.extend(gate_errors(state, root))
     required = [node for node in state.get("nodes", []) if node.get("required")]
     if errors:
@@ -884,6 +925,9 @@ def export_workflow(args: argparse.Namespace, root: Path) -> int:
             "recommendation": recommendation,
         }
         not_verified = [v for v in data.get("not_verified") or [] if isinstance(v, str) and v]
+        if data.get("recorded_by"):
+            not_verified.append(f"The handoff was recorded by {data['recorded_by']} from the specialist's reply; "
+                                "the specialist did not write the file.")
         if not_verified:
             result["notVerified"] = not_verified
         results.append(result)

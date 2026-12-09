@@ -353,6 +353,72 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(report["workflow_status"], "blocked")
         self.assertIn("azure-architect: the agent reported blocked: Grant read access", report["errors"])
 
+    def test_a_handoff_recorded_by_an_orchestrator_is_valid_and_flagged_as_not_written_by_the_specialist(self):
+        sb = self.sb
+        orchestrator = "agentic-orchestrator-anthropic-claude-code"
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-rec", "--objective", "t")
+        sb.handoff("wf-rec", "azure-architect", extra=f"recorded_by: {orchestrator}\n")
+        proc = sb.wf("validate", "--workflow", "wf-rec")
+        report = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(report["workflow_status"], "completed")
+        self.assertEqual(report["results"][0]["recorded_by"], orchestrator)
+        self.assertEqual(sb.wf("export", "--workflow", "wf-rec").returncode, 0)
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-rec/run-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(schema_errors(manifest, SCHEMA["$defs"]["RunManifest"]), [])
+        not_verified = manifest["results"][0]["notVerified"]
+        self.assertEqual(not_verified[0], "Live deployment was not performed.")
+        self.assertIn(f"recorded by {orchestrator}", not_verified[1])
+        self.assertIn("the specialist did not write the file", not_verified[1])
+
+    def test_folded_and_literal_scalars_in_a_handoff_are_read_as_text(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-blk", "--objective", "t")
+        sb.write(".agentic/workflows/wf-blk/handoffs/azure-architect.yml",
+                 "workflow_id: wf-blk\nagent_id: azure-architect\nstatus: completed\n"
+                 "summary: >\n  The plan holds up.\n  Two risks remain.\n"
+                 "evidence:\n  - path: main.tf\n    detail: >-\n      Reviewed it.\n      Example: not a key.\n"
+                 "    sha256: ''\n"
+                 "risks: []\nnext_action: |\n  Apply after review.\n  Then monitor.\n"
+                 "authorization_used: read-only\nnot_verified:\n  - Live deployment was not performed.\n")
+        proc = sb.wf("validate", "--workflow", "wf-blk")
+        report = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(report["workflow_status"], "completed")
+        sys.path.insert(0, str(sb.repo / "tooling"))
+        try:
+            import workflow as controller
+            data = controller.parse_handoff((sb.repo / ".agentic/workflows/wf-blk/handoffs/azure-architect.yml")
+                                            .read_text(encoding="utf-8"))
+        finally:
+            sys.path.remove(str(sb.repo / "tooling"))
+            sys.modules.pop("workflow", None)
+        self.assertEqual(data["summary"], "The plan holds up. Two risks remain.")
+        self.assertEqual(data["next_action"], "Apply after review.\nThen monitor.")
+        self.assertEqual(data["evidence"][0]["detail"], "Reviewed it. Example: not a key.")
+        self.assertEqual(data["evidence"][0]["path"], "main.tf")
+
+    def test_a_handoff_written_by_the_specialist_carries_no_recorder(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-own", "--objective", "t")
+        sb.handoff("wf-own", "azure-architect")
+        report = json.loads(sb.wf("validate", "--workflow", "wf-own").stdout)
+        self.assertNotIn("recorded_by", report["results"][0])
+        sb.wf("export", "--workflow", "wf-own")
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-own/run-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["results"][0]["notVerified"], ["Live deployment was not performed."])
+
+    def test_recorded_by_must_name_an_orchestrator(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-bad", "--objective", "t")
+        sb.handoff("wf-bad", "azure-architect", extra="recorded_by: cost-analyzer\n")
+        proc = sb.wf("validate", "--workflow", "wf-bad")
+        report = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(report["workflow_status"], "blocked")
+        self.assertTrue(any("recorded_by must name an orchestrator" in e for e in report["errors"]), report["errors"])
+        self.assertNotIn("recorded_by", report["results"][0])
+
     def test_missing_gate_tool_is_skipped_not_failed(self):
         sb = self.sb
         sb.write("tooling/gates.json", json.dumps({"profiles": {"ghost": {

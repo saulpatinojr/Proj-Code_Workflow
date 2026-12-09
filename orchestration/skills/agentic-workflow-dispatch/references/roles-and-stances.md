@@ -41,7 +41,10 @@ When the client has no second agent that can review the change, the review node 
 - A node never reviews its own output, and a constructive node never marks its own work
   reviewed.
 - The orchestrator never writes or edits a specialist's handoff. It may summarize one; it
-  may not make an incomplete result look complete.
+  may not make an incomplete result look complete. The one exception is a specialist that cannot
+  write files, such as a read-only reviewer: the orchestrator saves its returned handoff verbatim,
+  adding only `recorded_by`, as the handoff contract says. That records the reviewer's words; it
+  never makes the orchestrator the reviewer.
 - A review node is read-only. When it finds a defect, the fix goes back to a constructive
   node and the review runs again on the new result.
 - Gate results outrank every handoff, including the orchestrator's own reading of them.
