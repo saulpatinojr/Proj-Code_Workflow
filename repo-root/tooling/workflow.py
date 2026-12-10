@@ -984,11 +984,13 @@ def doctor(args: argparse.Namespace, root: Path) -> int:
             add("WARN", f"{label} missing skills: {', '.join(missing)}")
         else:
             add("INFO", f"{label} not present")
-    settings = root / ".claude" / "settings.json"
-    merged = settings.is_file() and "claude_event.py" in settings.read_text(encoding="utf-8", errors="replace")
-    add("OK" if merged else "INFO",
-        "Claude hook entries merged into .claude/settings.json" if merged
-        else "Claude hook entries not merged into .claude/settings.json (optional audit hooks; run the installer)")
+    user_settings = user_agents_dir("CLAUDE_CONFIG_DIR", ".claude").parent / "settings.json"
+    found = [label for label, path in ((".claude/settings.json", root / ".claude" / "settings.json"),
+                                       ("the user settings", user_settings))
+             if path.is_file() and "claude_event.py" in path.read_text(encoding="utf-8", errors="replace")]
+    add("OK" if found else "INFO",
+        f"Claude hook entries merged into {' and '.join(found)}" if found
+        else "Claude hook entries not merged (optional audit hooks; run generate.py --enable-hooks)")
     codex_hooks = (root / ".codex" / "hooks.json").is_file()
     add("OK" if codex_hooks else "INFO",
         ".codex/hooks.json present (Codex runs it only after you trust it via /hooks)" if codex_hooks

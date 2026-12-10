@@ -43,7 +43,7 @@ def hook_settings(pack: Path, python: str) -> str:
     script = (pack / "hooks" / "claude_event.py").as_posix()
 
     def entry(event: str) -> list:
-        return [{"hooks": [{"type": "command", "command": f'{python} "{script}" --event {event}', "timeout": 30}]}]
+        return [{"hooks": [{"type": "command", "command": f'{python} "{script}" --event {event} --workflow-repos-only', "timeout": 30}]}]
 
     return json.dumps({"hooks": {event: entry(event) for event in HOOK_EVENTS}}, indent=2) + "\n"
 
