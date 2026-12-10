@@ -37,7 +37,7 @@ def hook_settings(pack: Path, python: str) -> str:
     script = (pack / "hooks" / "claude_event.py").as_posix()
 
     def entry(event: str, timeout: int | None = None) -> list:
-        hook = {"type": "command", "command": f'{python} "{script}" --event {event}'}
+        hook = {"type": "command", "command": f'{python} "{script}" --event {event} --workflow-repos-only'}
         if timeout:
             hook["timeout"] = timeout
         return [{"hooks": [hook]}]

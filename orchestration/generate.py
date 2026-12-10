@@ -9,6 +9,8 @@ agents installed in that client (decision 2).
   python orchestration/generate.py                       every detected client that has a template
   python orchestration/generate.py --client claude-code  one client (claude-code, codex, github-copilot)
   python orchestration/generate.py --dry-run             show what would change; write nothing
+  python orchestration/generate.py --enable-hooks        turn on Claude Code's hooks, now and on every later run
+  python orchestration/generate.py --disable-hooks       turn them off again and forget the choice
   python orchestration/generate.py --replace-legacy      back up, then replace, what the earlier
                                                          per-repository installer put in the profile
   python orchestration/generate.py --replace-mirror      back up, then replace, Copilot skill copies the
@@ -17,6 +19,7 @@ agents installed in that client (decision 2).
 What it writes:
   <pack home>/tooling/workflow.py, hooks/claude_event.py   the controller and hook, once per computer
   <pack home>/hooks/<client>.settings.json                 hook configuration, ready but not turned on
+  ~/.claude/settings.json                                  only its hooks entries, only after --enable-hooks
   <client home>/...                                        the orchestrator agent, its skills and a rule
                                                            (Codex reads ~/.agents/skills; Copilot gets its own
                                                            copy, plus the pack skills APM put in ~/.agents/skills)
@@ -38,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, also under python -I
 import claude_code  # noqa: E402
+import claude_settings  # noqa: E402
 import codex  # noqa: E402
 import common  # noqa: E402
 import github_copilot  # noqa: E402
@@ -159,10 +163,23 @@ def mirror_client_skills(client: str, args: argparse.Namespace, manifest: dict, 
     return True
 
 
-def save_and_refresh_registry(pack: Path, manifest: dict) -> int:
+def apply_hooks(args: argparse.Namespace, pack: Path, enabled: bool) -> bool:
+    """Turn Claude Code's hooks on, or off with --disable-hooks, in the user's settings. False on a conflict."""
+    if not enabled and not args.disable_hooks:
+        return True
+    script = (pack / "hooks" / "claude_event.py").as_posix()
+    wanted = json.loads(claude_code.hook_settings(pack, args.python))["hooks"] if enabled else {}
+    ok, message = claude_settings.set_hooks(client_home("claude-code") / "settings.json", wanted, script, args.dry_run)
+    print(message)
+    return ok
+
+
+def save_and_refresh_registry(pack: Path, manifest: dict, hooks_enabled: bool) -> int:
     pack.mkdir(parents=True, exist_ok=True)
-    (pack / MANIFEST).write_text(json.dumps({"version": 1, "files": dict(sorted(manifest.items()))}, indent=2) + "\n",
-                                 encoding="utf-8")
+    state = {"version": 1, "files": dict(sorted(manifest.items()))}
+    if hooks_enabled:
+        state["hooks_enabled"] = ["claude-code"]
+    (pack / MANIFEST).write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     registry = subprocess.run([sys.executable, str(pack / "tooling" / "workflow.py"), "--root", str(pack), "registry"],
                               capture_output=True, text=True)
     print((registry.stdout or registry.stderr).strip())
@@ -179,6 +196,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--replace-mirror", action="store_true",
                         help="back up, then replace, Copilot skill copies that Code Workflow did not write "
                              "and that differ from APM's current ones")
+    hooks = parser.add_mutually_exclusive_group()
+    hooks.add_argument("--enable-hooks", action="store_true",
+                       help="turn on Claude Code's hooks in its user settings; later runs keep them on")
+    hooks.add_argument("--disable-hooks", action="store_true",
+                       help="remove Code Workflow's hooks from Claude Code's user settings")
     parser.add_argument("--python", default="python" if os.name == "nt" else "python3",
                         help="interpreter name the generated commands use (default: python on Windows, python3 elsewhere)")
     return parser.parse_args()
@@ -188,12 +210,16 @@ def main() -> int:
     args = parse_args()
     pack = pack_home()
     manifest_path = pack / MANIFEST
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")).get("files", {}) if manifest_path.is_file() else {}
+    saved = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    manifest = saved.get("files", {})
     clients = args.client or [c for c in sorted(CLIENTS) if client_home(c).is_dir()]
     report_untemplated_clients()
     if not clients:
         print("No client with a template was found. Install Claude Code, Codex or GitHub Copilot, "
               "or name a client with --client.")
+        return 1
+    if (args.enable_hooks or args.disable_hooks) and "claude-code" not in clients:
+        print("--enable-hooks and --disable-hooks apply to Claude Code, which this run does not include.")
         return 1
 
     pack_actions, pack_conflicts = safe_files.decide(plan_pack(pack), "pack", manifest, [], False)
@@ -206,10 +232,18 @@ def main() -> int:
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     results = [generate_client(client, args, pack, manifest, stamp) for client in clients]
+    remembered = "claude-code" in saved.get("hooks_enabled", [])
+    hooks_enabled = (remembered or args.enable_hooks) and not args.disable_hooks
+    if "claude-code" in clients:
+        # Hooks follow a successful Claude Code generation, so they never point at a half-written install.
+        if results[clients.index("claude-code")]:
+            results.append(apply_hooks(args, pack, hooks_enabled))
+        else:
+            hooks_enabled = remembered
     if args.dry_run:
         print("Dry run: nothing was written.")
         return 0 if all(results) else 1
-    registry_failed = save_and_refresh_registry(pack, manifest)
+    registry_failed = save_and_refresh_registry(pack, manifest, hooks_enabled)
     return 0 if all(results) and not registry_failed else 1
 
 
