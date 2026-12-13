@@ -59,6 +59,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="show what would change and write nothing")
     parser.add_argument("--replace-legacy", action="store_true", help="passed to generate.py")
+    hooks = parser.add_mutually_exclusive_group()
+    hooks.add_argument("--enable-hooks", action="store_true", help="passed to generate.py")
+    hooks.add_argument("--disable-hooks", action="store_true", help="passed to generate.py")
     parser.add_argument("--apm", help=argparse.SUPPRESS)  # test hook: path to the apm executable
     return parser.parse_args()
 
@@ -86,7 +89,8 @@ def main() -> int:
     if not run("Refreshing the agent packs", apm + ["update", "-g", "--yes", "--target", targets] + dry):
         return 1
     generator = [sys.executable, str(Path(generate.__file__).resolve())] + dry + \
-        (["--replace-legacy"] if args.replace_legacy else [])
+        (["--replace-legacy"] if args.replace_legacy else []) + \
+        (["--enable-hooks"] if args.enable_hooks else []) + (["--disable-hooks"] if args.disable_hooks else [])
     if not run("Generating the orchestration", generator):
         return 1
     print("\nDeployment finished." if not args.dry_run else "\nDry run finished: nothing was written.")

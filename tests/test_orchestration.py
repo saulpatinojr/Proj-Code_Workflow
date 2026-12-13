@@ -106,6 +106,93 @@ class Profile:
         return self.home / ".agents" / "skills"
 
 
+class HookSwitchTests(unittest.TestCase):
+    EVENTS = ["SessionStart", "Stop", "SubagentStart", "SubagentStop"]
+
+    def setUp(self):
+        self.p = Profile()
+        self.settings = self.p.claude / "settings.json"
+        self.script = (self.p.pack / "hooks" / "claude_event.py").as_posix()
+
+    def tearDown(self):
+        self.p.cleanup()
+
+    def run_ok(self, *args):
+        result = self.p.generate(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def ours(self) -> list:
+        hooks = json.loads(self.settings.read_text(encoding="utf-8")).get("hooks", {})
+        return sorted(event for event, groups in hooks.items() for group in groups for handler in group["hooks"]
+                      if f'"{self.script}"' in handler["command"])
+
+    def test_a_plain_run_never_touches_the_settings(self):
+        self.p.write(self.settings, '{"model": "opus"}')
+        self.run_ok()
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), '{"model": "opus"}')
+
+    def test_enabling_keeps_the_users_settings_and_is_remembered(self):
+        mine = {"matcher": "x", "hooks": [{"type": "command", "command": "my-own-hook"}]}
+        self.p.write(self.settings, json.dumps({"model": "opus", "hooks": {"Stop": [mine]}}))
+        self.run_ok("--enable-hooks")
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(data["model"], "opus")
+        self.assertEqual(data["hooks"]["Stop"][0], mine)
+        self.assertEqual(self.ours(), self.EVENTS)
+        self.assertTrue((self.p.claude / "settings.json.backup-code-workflow").is_file())
+
+        enabled = self.settings.read_bytes()
+        self.assertIn("already on", self.run_ok())
+        self.assertEqual(self.settings.read_bytes(), enabled)
+
+        # A later run with no flag puts them back.
+        self.p.write(self.settings, '{"model": "opus"}')
+        self.run_ok()
+        self.assertEqual(self.ours(), self.EVENTS)
+
+    def test_disabling_removes_only_our_hooks_and_forgets_the_choice(self):
+        mine = {"hooks": [{"type": "command", "command": "my-own-hook"}]}
+        self.p.write(self.settings, json.dumps({"hooks": {"Stop": [mine]}}))
+        self.run_ok("--enable-hooks")
+        self.run_ok("--disable-hooks")
+        self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8")), {"hooks": {"Stop": [mine]}})
+        self.run_ok()
+        self.assertEqual(self.ours(), [])
+
+    def test_unreadable_settings_are_reported_and_left_alone(self):
+        self.p.write(self.settings, "{ not json")
+        result = self.p.generate("--enable-hooks")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("hooks were not changed", result.stdout)
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), "{ not json")
+
+    def test_dry_run_writes_no_settings(self):
+        self.assertIn("would be turned on", self.run_ok("--enable-hooks", "--dry-run"))
+        self.assertFalse(self.settings.exists())
+
+    def test_enabling_without_claude_code_is_refused(self):
+        self.p.add_codex()
+        self.assertEqual(self.p.generate("--client", "codex", "--enable-hooks").returncode, 1)
+        self.assertFalse(self.settings.exists())
+
+    def test_the_user_level_hook_records_only_where_code_workflow_is_in_use(self):
+        self.run_ok("--enable-hooks")
+        repo = self.p.base / "repo"
+        repo.mkdir()
+
+        def fire(event):
+            return subprocess.run([sys.executable, self.script, "--event", event, "--workflow-repos-only"],
+                                  input=json.dumps({"cwd": str(repo)}), env=self.p.env(),
+                                  capture_output=True, text=True)
+
+        self.assertEqual(json.loads(fire("Stop").stdout), {})
+        self.assertFalse((repo / ".agentic").exists())
+        (repo / ".agentic").mkdir()
+        fire("SessionStart")
+        self.assertTrue((repo / ".agentic" / "audit" / "claude-events.jsonl").is_file())
+
+
 class GeneratorTests(unittest.TestCase):
     def setUp(self):
         self.p = Profile()

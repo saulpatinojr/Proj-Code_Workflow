@@ -49,9 +49,20 @@ It stops at the first failure, never prompts, and changes no client permission. 
 - A Copilot skill copy that Code Workflow did not write and that differs from APM's current version blocks the whole skills mirror (the orchestrators are unaffected). `--replace-mirror` copies each such file to `~/.code-workflow/backup/<time>/github-copilot-skills/` and replaces it. A copy Code Workflow wrote and you edited is never replaced.
 - Files from the earlier per-repository installer are replaced only with `--replace-legacy`, after a copy is saved in `~/.code-workflow/backup/<time>/`.
 - A file it no longer generates is removed only when it is unchanged.
-- Hooks are written ready to use but never turned on.
+- Hooks are written ready to use and stay off until you turn them on.
 
-To undo, delete the files listed in `~/.code-workflow/generated.json`, then copy back anything saved under `~/.code-workflow/backup/`.
+## Turning on Claude Code's hooks
+
+```bash
+python orchestration/generate.py --enable-hooks    # or deploy.py --enable-hooks
+python orchestration/generate.py --disable-hooks
+```
+
+`--enable-hooks` adds Code Workflow's four hooks to `~/.claude/settings.json` and records the choice in `generated.json`, so later runs of `generate.py` or `deploy.py` keep them on without the flag. Only handlers that run Code Workflow's hook script are added or removed; your other settings and hooks are kept. The first change saves a copy as `settings.json.backup-code-workflow`. A `settings.json` that cannot be read as JSON is reported and left alone.
+
+The user-level hook acts only in a folder that already has `.agentic/`, so it creates nothing in your other projects. Codex and Copilot hooks are still turned on by hand.
+
+To undo, run `generate.py --disable-hooks` if you turned hooks on, delete the files listed in `~/.code-workflow/generated.json`, then copy back anything saved under `~/.code-workflow/backup/`.
 
 ## Using the Claude Code orchestrator
 

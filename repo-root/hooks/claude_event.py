@@ -65,6 +65,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--event", default=None,
                         help="event name; when omitted, read from the payload (hook_event_name / hookEventName / event)")
+    parser.add_argument("--workflow-repos-only", action="store_true",
+                        help="do nothing in a folder that has no .agentic/, for a hook installed in the user profile")
     args = parser.parse_args()
     raw = sys.stdin.read()
     try:
@@ -77,6 +79,8 @@ def main() -> int:
                "subagentstop": "SubagentStop", "agentstop": "Stop", "stop": "Stop"}
     args.event = aliases.get(args.event.replace("_", "").lower(), args.event)
     root = resolve_root(event)
+    if args.workflow_repos_only and not (root / ".agentic").is_dir():
+        return finish(args.event)
     try:
         audit = root / ".agentic" / "audit"
         audit.mkdir(parents=True, exist_ok=True)
