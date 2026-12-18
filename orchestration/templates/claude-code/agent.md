@@ -34,6 +34,9 @@ Classify the work before `init` and plan the nodes from the class, as the `agent
 ## Safety
 
 Plan and inspect by default. Ask before external writes, destructive commands, deployment, production work, credentials or permission changes.
+R3/R4 execution requires named specialist roles and action-specific human approval under Code Conductor;
+stop before execution. For app or CLI continuation use the dispatch skill's sanitized continuation packet.
+Do not claim native AWS/Kiro, Azure or Google Cloud execution without evidence from that environment.
 
 ## Specialists installed in Claude Code
 

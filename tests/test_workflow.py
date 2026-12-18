@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,16 +36,33 @@ def schema_errors(value, schema, path="$"):
         return schema_errors(value, SCHEMA["$defs"][name], path)
     errors = []
     expected = schema.get("type")
-    checks = {"object": dict, "array": list, "string": str, "boolean": bool}
-    if expected in checks and not isinstance(value, checks[expected]):
+    checks = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int, "number": (int, float)}
+    if expected in checks and (not isinstance(value, checks[expected])
+                               or (expected in ("integer", "number") and isinstance(value, bool))):
         return [f"{path}: expected {expected}"]
+    if "const" in schema:
+        constant = schema["const"]
+        if value != constant or isinstance(value, bool) != isinstance(constant, bool):
+            errors.append(f"{path}: does not match const")
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path}: {value!r} not in enum")
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
             errors.append(f"{path}: shorter than minLength")
-        if schema.get("format") == "date-time" and not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", value):
-            errors.append(f"{path}: not date-time")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(f"{path}: does not match pattern")
+        if schema.get("format") == "date-time":
+            try:
+                date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if "T" not in value or date.tzinfo is None:
+                    raise ValueError("missing time or timezone")
+            except ValueError:
+                errors.append(f"{path}: not date-time")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path}: below minimum")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path}: above maximum")
     if isinstance(value, dict):
         for key in schema.get("required", []):
             if key not in value:
@@ -55,10 +73,28 @@ def schema_errors(value, schema, path="$"):
         for key, sub in props.items():
             if key in value:
                 errors += schema_errors(value[key], sub, f"{path}.{key}")
-    if isinstance(value, list) and "items" in schema:
-        for i, item in enumerate(value):
-            errors += schema_errors(item, schema["items"], f"{path}[{i}]")
+    if isinstance(value, list):
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            errors.append(f"{path}: exceeds maxItems")
+        if "items" in schema:
+            for i, item in enumerate(value):
+                errors += schema_errors(item, schema["items"], f"{path}[{i}]")
     return errors
+
+
+class SchemaValidatorTests(unittest.TestCase):
+    def test_refreshed_contract_constraints_reject_invalid_values(self):
+        timeout = SCHEMA["$defs"]["TimeoutMs"]
+        self.assertEqual(schema_errors(30, timeout), [])
+        for value in (0, 2147483648, True):
+            self.assertTrue(schema_errors(value, timeout))
+        ref = SCHEMA["$defs"]["HandoffReference"]
+        valid = {"id": "HP-12345678", "to": "reviewer", "sha256": "a" * 64, "expiresAt": "2026-12-17T12:00:00Z"}
+        self.assertEqual(schema_errors(valid, ref), [])
+        for field, value in (("id", "invalid"), ("sha256", "z" * 64), ("expiresAt", "2026-99-99T12:00:00Z")):
+            self.assertTrue(schema_errors(dict(valid, **{field: value}), ref), field)
+        self.assertTrue(schema_errors(True, {"const": 1}))
+        self.assertTrue(schema_errors([1, 2], {"type": "array", "maxItems": 1}))
 
 
 # ---- sandbox helpers ----------------------------------------------------------
@@ -228,6 +264,106 @@ class WorkflowTests(unittest.TestCase):
         sb.handoff("wf-c", "azure-architect", evidence_path="does-not-exist.tf")
         report = json.loads(sb.wf("validate", "--workflow", "wf-c").stdout)
         self.assertIn("azure-architect: completed handoff cites no existing evidence or artifact file", report["errors"])
+
+    def test_missing_handoff_sections_block_validation_and_export(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-missing",
+              "--objective", "t")
+        handoff = sb.handoff("wf-missing", "azure-architect")
+        original = handoff.read_text(encoding="utf-8")
+        for field in ("risks", "not_verified"):
+            lines = original.splitlines(keepends=True)
+            start = next(i for i, line in enumerate(lines) if line.startswith(field + ":"))
+            end = start + 1
+            while end < len(lines) and lines[end].startswith(" "):
+                end += 1
+            handoff.write_text("".join(lines[:start] + lines[end:]), encoding="utf-8")
+            report = json.loads(sb.wf("validate", "--workflow", "wf-missing").stdout)
+            self.assertEqual(report["workflow_status"], "blocked")
+            self.assertTrue(any(field in error for error in report["errors"]))
+            sb.wf("export", "--workflow", "wf-missing")
+            manifest = json.loads((handoff.parent.parent / "run-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["results"][0]["status"], "blocked")
+
+    def test_malformed_handoff_sections_export_blockers_instead_of_crashing(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-malformed",
+              "--objective", "t")
+        handoff = sb.handoff("wf-malformed", "azure-architect")
+        original = handoff.read_text(encoding="utf-8")
+        for field in ("evidence", "artifacts", "risks", "not_verified"):
+            with self.subTest(field=field):
+                lines = original.splitlines(keepends=True)
+                start = next(i for i, line in enumerate(lines) if line.startswith(field + ":"))
+                end = start + 1
+                while end < len(lines) and lines[end].startswith(" "):
+                    end += 1
+                handoff.write_text("".join(lines[:start] + [f"{field}: invalid\n"] + lines[end:]), encoding="utf-8")
+                report = json.loads(sb.wf("validate", "--workflow", "wf-malformed").stdout)
+                self.assertEqual(report["workflow_status"], "blocked")
+                self.assertTrue(any(field in error for error in report["errors"]))
+                exported = sb.wf("export", "--workflow", "wf-malformed")
+                self.assertEqual(exported.returncode, 0, exported.stderr)
+                manifest = json.loads((handoff.parent.parent / "run-manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(manifest["results"][0]["status"], "blocked")
+                self.assertTrue(any(field in error for error in manifest["results"][0]["blockers"]))
+                self.assertEqual(schema_errors(manifest, SCHEMA["$defs"]["RunManifest"]), [])
+
+    def test_r3_is_blocked_even_with_a_completed_handoff(self):
+        sb = self.sb
+        sb.wf("init", "--client", "claude-code", "--mode", "selected", "--agents", "azure-architect",
+              "--workflow-id", "wf-r3", "--objective", "t", "--risk", "R3", "--acceptance", "plan reviewed")
+        sb.handoff("wf-r3", "azure-architect", extra="approval_state: granted\n")
+        report = json.loads(sb.wf("validate", "--workflow", "wf-r3").stdout)
+        self.assertEqual(report["workflow_status"], "blocked")
+        self.assertTrue(any("human approval" in error for error in report["errors"]))
+        sb.wf("export", "--workflow", "wf-r3")
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-r3/run-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["results"][0]["status"], "blocked")
+        self.assertTrue(any("human approval" in item for item in manifest["results"][0]["blockers"]))
+        for field in ("approvals", "handoffs", "worktrees", "mergeDecision"):
+            self.assertNotIn(field, manifest)
+
+    def test_r3_missing_handoff_and_approval_stays_blocked(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-r3-missing",
+              "--objective", "t", "--risk", "R3")
+        report = json.loads(sb.wf("validate", "--workflow", "wf-r3-missing").stdout)
+        self.assertEqual(report["workflow_status"], "blocked")
+        self.assertTrue(any("handoff file is missing" in error for error in report["errors"]))
+        self.assertTrue(any("human approval" in error for error in report["errors"]))
+        sb.wf("export", "--workflow", "wf-r3-missing")
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-r3-missing/run-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["results"][0]["status"], "blocked")
+
+    def test_export_does_not_invent_native_provider_or_client(self):
+        sb = self.sb
+        sb.wf("init", "--client", "github-copilot", "--mode", "selected", "--agents", "azure-architect",
+              "--workflow-id", "wf-client", "--objective", "t")
+        sb.handoff("wf-client", "azure-architect", extra="provider: aws\nharness: kiro\n")
+        sb.wf("export", "--workflow", "wf-client")
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-client/run-manifest.json").read_text(encoding="utf-8"))
+        for record in (manifest["assignments"][0], manifest["results"][0]):
+            self.assertEqual((record["provider"], record["harness"]), ("github", "copilot-github"))
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-no-client",
+              "--objective", "t")
+        sb.handoff("wf-no-client", "azure-architect", extra="provider: aws\nharness: kiro\n")
+        sb.wf("export", "--workflow", "wf-no-client")
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-no-client/run-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((manifest["results"][0]["provider"], manifest["results"][0]["harness"]),
+                         ("unknown", "code-workflow"))
+
+    def test_stale_handoff_blocks_export_without_another_validation(self):
+        sb = self.sb
+        sb.wf("init", "--mode", "selected", "--agents", "azure-architect", "--workflow-id", "wf-stale-export",
+              "--objective", "t")
+        sb.handoff("wf-stale-export", "azure-architect")
+        sb.wf("validate", "--workflow", "wf-stale-export")
+        sb.write("main.tf", "terraform { changed }\n")
+        sb.wf("export", "--workflow", "wf-stale-export")
+        manifest = json.loads((sb.repo / ".agentic/workflows/wf-stale-export/run-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["results"][0]["status"], "blocked")
+        self.assertTrue(any("changed since" in item for item in manifest["results"][0]["blockers"]))
 
     def test_required_gates_block_until_they_pass(self):
         sb = self.sb

@@ -606,8 +606,11 @@ def handoff_valid(root: Path, path: Path, node_id: str, workflow_id: str,
     if "recorded_by" in data and not (isinstance(data["recorded_by"], str) and is_orchestrator(data["recorded_by"])):
         errors.append("recorded_by must name an orchestrator: only an orchestrator may record a handoff "
                       "for a specialist that cannot write files")
-    if "evidence" not in data:
-        errors.append("evidence section is missing")
+    for section in ("evidence", "risks", "not_verified"):
+        if not isinstance(data.get(section), list):
+            errors.append(f"{section} section is missing or invalid")
+    if "artifacts" in data and not isinstance(data["artifacts"], list):
+        errors.append("artifacts section is invalid")
     index, path_errors = index_paths(root, _cited_paths(data))
     errors.extend(path_errors)
     if status == "completed" and not any(record["exists"] for record in index):
@@ -790,6 +793,13 @@ def gate_errors(state: dict, root: Path) -> list[str]:
     return errors
 
 
+def authority_errors(state: dict) -> list[str]:
+    if state.get("risk") in ("R3", "R4"):
+        return ["R3/R4 execution requires named specialist roles and action-specific human approval "
+                "under Code Conductor; Code Workflow cannot verify or grant that authority"]
+    return []
+
+
 def validate_workflow(args: argparse.Namespace, root: Path) -> int:
     state_path, state = load_state(root, args.workflow)
     directory = state_path.parent
@@ -825,6 +835,7 @@ def validate_workflow(args: argparse.Namespace, root: Path) -> int:
             result["recorded_by"] = handoff_recorder(handoff)
         results.append(result)
     errors.extend(gate_errors(state, root))
+    errors.extend(authority_errors(state))
     required = [node for node in state.get("nodes", []) if node.get("required")]
     if errors:
         state["status"] = "blocked"
@@ -868,8 +879,8 @@ def export_workflow(args: argparse.Namespace, root: Path) -> int:
         "repository": str(root),
         "acceptanceCriteria": state.get("acceptance_criteria", []),
         "risk": risk if risk in RISK_CLASSES else "R1",
-        "constraints": ["Executed by Code Workflow inside one client: no cross-provider independence, "
-                        "worktree isolation, or merge-readiness review was applied."],
+        "constraints": ["Code Workflow uses one client; client selection does not prove execution. "
+                        "No cross-provider independence, worktree isolation, or merge-readiness review was applied."],
         "createdAt": state.get("created_at", now()),
     }
     assignments, results = [], []
@@ -879,10 +890,11 @@ def export_workflow(args: argparse.Namespace, root: Path) -> int:
             continue
         handoff_path = directory / "handoffs" / f"{node['id']}.yml"
         data = parse_handoff(handoff_path.read_text(encoding="utf-8", errors="replace")) if handoff_path.is_file() else {}
-        clients = node.get("clients") or []
-        provider, harness = CLIENT_IDENTITY.get(clients[0], ("unknown", "code-workflow")) if clients else ("unknown", "code-workflow")
-        provider = data.get("provider") or provider
-        harness = data.get("harness") or harness
+        valid, reasons, index = handoff_valid(root, handoff_path, node["id"], workflow_id, node.get("accepted"))
+        for section in ("evidence", "artifacts", "risks", "not_verified"):
+            if not isinstance(data.get(section), list):
+                data[section] = []
+        provider, harness = CLIENT_IDENTITY.get(state.get("client"), ("unknown", "code-workflow"))
         assignment_id = f"{workflow_id}:{node['id']}"
         authorization = str(data.get("authorization_used", "")).lower()
         assignments.append({
@@ -890,7 +902,6 @@ def export_workflow(args: argparse.Namespace, root: Path) -> int:
             "stance": "neutral", "provider": provider, "harness": harness, "billingChannel": "subscription",
             "authority": ["observe", "recommend"] if "read" in authorization else ["recommend"], "dependsOn": [],
         })
-        index, _ = index_paths(root, _cited_paths(data))
         hashes = {record["path"]: record.get("sha256") for record in index}
         cited = [i for i in (data.get("evidence") or []) + (data.get("artifacts") or []) if isinstance(i, dict) and i.get("path")]
         evidence = []
@@ -908,10 +919,13 @@ def export_workflow(args: argparse.Namespace, root: Path) -> int:
             findings.append({"id": risk_item.get("id") or f"F-{node['id']}-{n}", "severity": severity,
                              "summary": detail, "evidenceIds": [], "blocking": severity in ("high", "critical")})
             risks.append(detail)
-        if not handoff_path.is_file():
-            status, recommendation, blockers = "blocked", "human_required", ["handoff file is missing"]
-        elif not node.get("available"):
-            status, recommendation, blockers = "blocked", "human_required", ["required agent unavailable"]
+        blockers = authority_errors(state) + gate_errors(state, root)
+        if not node.get("available"):
+            blockers.append("required agent unavailable")
+        if not valid:
+            blockers.extend(reasons)
+        if blockers:
+            status, recommendation = "blocked", "human_required"
         else:
             status, recommendation = EXPORT_STATUS.get(data.get("status", ""), ("failed", "changes_required"))
             blockers = [data["next_action"]] if status == "blocked" and data.get("next_action") else []
@@ -1042,7 +1056,7 @@ def main() -> int:
     init_parser.add_argument("--objective", required=True)
     init_parser.add_argument("--acceptance", default="", help="acceptance criteria, separated by ';'")
     init_parser.add_argument("--risk", choices=list(RISK_CLASSES), default="R1",
-                             help="risk class carried into export (informational in Code Workflow)")
+                             help="risk class; R3/R4 execution remains blocked in Code Workflow")
     init_parser.add_argument("--max-parallel", type=int, default=3)
     init_parser.add_argument("--require-all", action="store_true")
     init_parser.add_argument("--require-gates", action="store_true",
