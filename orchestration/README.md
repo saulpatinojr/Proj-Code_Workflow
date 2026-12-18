@@ -4,6 +4,14 @@
 
 Built so far: **Claude Code**, **GitHub Copilot** (Copilot CLI, the GitHub Copilot app and VS Code's Copilot harness) and **OpenAI Codex** (Codex CLI, its VS Code extension and the ChatGPT desktop app). Next: the VS Code helper extension, then Kiro and Antigravity. Clients without a template yet are detected and reported.
 
+R3/R4 execution stays with Code Conductor: it requires named specialist roles and action-specific human
+approval. Code Workflow blocks completion for these classes and cannot verify external authority. For app
+or CLI continuation, use the sanitized packet in the dispatch skill's handoff contract; the receiver must
+check approval and evidence freshness independently. Neither installing a cloud specialist nor running it
+in a generic client proves native AWS/Kiro, Azure or Google Cloud execution.
+Code Conductor import rejects externally supplied approval, handoff and worktree records; the continuation
+packet is not a Code Conductor runtime handoff or an approval, and those records must be created there.
+
 ## Run it
 
 ```bash

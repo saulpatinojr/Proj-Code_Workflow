@@ -13,4 +13,8 @@ A specialist that cannot write files returns its handoff in its reply, and the o
 
 On resume, read the existing state, keep valid handoffs, retry only retryable nodes, and do not repeat completed work unless the user asks for a fresh run. Record conflicts instead of overwriting evidence.
 
+For app or CLI continuation, use the dispatch skill's continuation packet. Missing roles, approval or
+fresh evidence block R3/R4 execution; the packet itself grants no authority. Distinguish a generic client
+invocation from observed native AWS/Kiro, Azure or Google Cloud execution, and report unknowns.
+
 Read [references/state-model.md](references/state-model.md) before changing workflow state or deciding whether a run can resume.

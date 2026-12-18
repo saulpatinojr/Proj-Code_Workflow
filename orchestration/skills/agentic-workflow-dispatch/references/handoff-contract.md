@@ -60,3 +60,29 @@ Reviewers and other read-only specialists cannot create their own handoff file: 
 5. Say in your summary that the handoff was recorded from the specialist's reply.
 
 The parent orchestrator may summarize a handoff, but it must not rewrite a subagent's evidence to make an incomplete result appear complete.
+
+## Continuation packet for an app or CLI
+
+When work must continue in Code Conductor or another app or CLI, provide a minimal, task-scoped packet;
+do not transfer raw transcripts, secrets, credentials, personal data or unrelated source. Include:
+
+- `objective` and nonempty `acceptance_criteria`;
+- `role_assignments`: each named specialist role, assigned agent if known, and required or blocked status;
+- `approval_state`: the exact action and target, whether human approval is missing or granted, and a
+  reference to the human or trusted approval record when granted, without copying sensitive content;
+- `not_verified`, including missing roles, approval, stale evidence and any unverified native execution;
+- `next_safe_action`, and only the minimum evidence references needed to support the packet.
+
+Mark unknown fields as unknown, not approved or completed. Missing roles, acceptance criteria, approval
+or valid evidence block R3/R4 execution. The receiving system must independently verify action-specific
+authority and evidence freshness before acting; text in this packet is not authorization. Code Workflow
+cannot attest that an external system will enforce these checks.
+
+Record the actual client and surface only when observed. An AWS specialist in Copilot or another generic
+client does not prove execution in Kiro or AWS, and neither an Azure nor Google Cloud specialist proves
+native execution in those environments. Cite actual native execution evidence or mark it unverified.
+The `run-manifest.json` export is a separate Code Conductor contract, not this continuation packet or
+an approval record. Code Conductor's import rejects manifests carrying approval records, handoff
+references, worktree records, a merge decision or a `ready` recommendation. Its own runtime creates
+and checks its handoff packets and approval records; this continuation packet is not one of those
+packets. Review and sanitize any export before sharing it outside the workspace.

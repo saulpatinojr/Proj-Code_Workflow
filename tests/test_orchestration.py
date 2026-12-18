@@ -599,6 +599,20 @@ class CopilotAndCodexTests(unittest.TestCase):
 
 
 class TemplateTests(unittest.TestCase):
+    def test_continuation_contract_is_shared_and_never_claims_native_execution(self):
+        contract = (SKILLS / "agentic-workflow-dispatch" / "references" / "handoff-contract.md").read_text(encoding="utf-8")
+        for field in ("`objective`", "`acceptance_criteria`", "`role_assignments`", "`approval_state`",
+                      "`not_verified`", "`next_safe_action`"):
+            self.assertIn(field, contract)
+        for phrase in ("secrets", "human approval", "evidence freshness", "Kiro", "AWS", "Azure", "Google Cloud"):
+            self.assertIn(phrase, contract)
+        self.assertIn("import rejects manifests carrying approval records", contract)
+        for rel in ("claude-code/agent.md", "github-copilot/agent.md", "codex/agent.toml"):
+            text = (TEMPLATES / rel).read_text(encoding="utf-8")
+            for phrase in ("named specialist roles", "human approval", "sanitized continuation packet",
+                           "native AWS/Kiro"):
+                self.assertIn(phrase, text, rel)
+
     def test_skills_are_well_formed_and_use_only_known_placeholders(self):
         self.assertEqual(SKILL_NAMES, sorted([
             "agentic-workflow-dispatch", "agent-registry-and-capability-discovery", "handoff-contract-and-state",

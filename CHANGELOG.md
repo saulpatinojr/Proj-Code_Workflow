@@ -39,6 +39,11 @@ Pre-alpha rebrand as **Code Workflow**, the slim, in-client sibling of Code Cond
 
 ### Changed
 
+- R3/R4 workflows remain blocked in the controller pending governed execution with named roles and human
+  approval. App/CLI continuation now has a sanitized handoff contract, and exports no longer infer
+  provider or harness identity from a specialist's handoff or an unrelated installed client. Exports
+  preserve missing-authority, invalid-handoff and stale-evidence blockers instead of claiming completion;
+  malformed handoff sections are reported as blockers rather than crashing export.
 - APM 0.35.0 (latest stable) is the version for desktop setup instead of 0.33.0. `Proj-Agent_Packs/tooling/apm-version.txt` pins it since 2026-11-02 ([that repository's pull request #31](https://github.com/saulpatinojr/Proj-Agent_Packs/pull/31)), so packs are validated and installed with 0.35.0. See `docs/setup-design.md`.
 - `.gitignore` ignores `ml-data/`, a local folder for agent-run data that is never committed.
 - The audit hook now records only allowlisted event fields: prompts, transcripts, assistant messages, and tool input/output are dropped. It creates `.agentic/.gitignore` so audit logs stay out of git.
