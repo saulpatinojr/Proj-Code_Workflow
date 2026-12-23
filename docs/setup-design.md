@@ -54,7 +54,7 @@ Agreed 2026-10-18: the answers to the nine questions asked before step 5, and de
 | 7 | Hooks | Generated where a client supports them, and off until the user turns them on. |
 | 8 | Order | VS Code first: Claude Code, Codex and Copilot. Then Kiro and Antigravity, in either order. The apps (Antigravity app, GitHub Copilot app, VS Code's agent interface) must work too. |
 | 9 | Home | Templates and the generator live in Code Workflow, the tool that runs on the desktop. Packs stay in Proj-Agent_Packs. |
-| 10 | Settings an orchestrator needs | Setup never changes a client setting silently. In VS Code, a small helper extension from Code Workflow, installed from a local file and never published, checks the settings the installed orchestrators need. When one is off it shows a notification with **Turn On** (changes the user setting after the click), **Open Setting** (opens Settings filtered to that setting) and **Don't Ask Again**. The first check is `github.copilot.chat.cli.customAgents.enabled`, which the Copilot orchestrator needs in VS Code's Copilot harness. Agreed 2026-10-18. |
+| 10 | Settings an orchestrator needs | Setup never changes a client setting silently. In VS Code, a small helper extension from Code Workflow, installed from a local file and never published, checks the settings the installed orchestrators need. When one is off it shows a notification with **Turn On** (changes the user setting after the click), **Open Setting** (opens Settings filtered to that setting) and **Don't Ask Again**. The first check is `github.copilot.chat.cli.customAgents.enabled`, which the Copilot orchestrator needed in VS Code's Copilot harness. Agreed 2026-10-18. On 2026-12-23 that setting was gone from VS Code's settings reference, so this first check may no longer be needed. |
 
 ### What the location check means for the templates
 
@@ -62,7 +62,7 @@ Agreed 2026-10-18: the answers to the nine questions asked before step 5, and de
 - **Workflow steps are skills.** A skill is the one form every client runs as a slash command. Antigravity's workflows are deprecated (current ones keep working for now), Codex custom prompts are deprecated, and VS Code prompt files run only in the harness being retired.
 - **Skills go to each client.** `~/.agents/skills` reaches only Codex and Copilot; Claude Code, Kiro and Antigravity each need their own copy.
 - **Antigravity IDE has no documented custom agents yet.** Its App and CLI read `~/.gemini/config/agents/`; until the IDE does, the IDE gets the rules-and-skills fallback of decision 6.
-- **VS Code's Copilot harness**, now becoming the default, reads `~/.copilot/agents` only when `github.copilot.chat.cli.customAgents.enabled` is on, and it defaults to off.
+- **VS Code's Copilot harness**, now becoming the default, reads `~/.copilot/agents`. It used to need `github.copilot.chat.cli.customAgents.enabled`; VS Code's settings reference no longer lists that setting (checked 2026-12-23).
 - **Kiro:** target the CLI V3 formats, which become the default with CLI 3.0 at the end of October 2026.
 
 ## What exists today

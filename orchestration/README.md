@@ -82,7 +82,7 @@ To undo, run `generate.py --disable-hooks` if you turned hooks on, delete the fi
 
 - **GitHub Copilot app:** pick `agentic-orchestrator-github-copilot` in the agent picker, or type `/agent` in a session. The app reads `~/.copilot/agents` and the skills configured for Copilot CLI.
 - **Copilot CLI:** `copilot --agent agentic-orchestrator-github-copilot`, or `/agent` in a session.
-- **VS Code:** pick it in the chat agent dropdown. VS Code's Copilot harness reads `~/.copilot/agents` only when `github.copilot.chat.cli.customAgents.enabled` is on, and that setting defaults to off.
+- **VS Code:** pick it in the chat agent dropdown. VS Code's Copilot harness reads `~/.copilot/agents` with no setting to change; an older VS Code may still need `github.copilot.chat.cli.customAgents.enabled` on.
 - It delegates with Copilot's `agent` tool, only to agents installed in Copilot: every controller call passes `--client github-copilot`. `include-custom-instructions: true` lets it read the repository's `AGENTS.md` when it runs as a subagent.
 - The controller lives in `~/.code-workflow`, outside the repository, so Copilot asks before it runs. In prompt mode (`copilot -p`) nobody can answer and the controller is refused; pass `--add-dir ~/.code-workflow`.
 - **Local models:** Copilot CLI runs any OpenAI-compatible endpoint (BYOK). For LM Studio: `COPILOT_PROVIDER_BASE_URL=http://localhost:1234/v1` (the OpenAI-compatible path, not LM Studio's native `/api/v1`), `COPILOT_MODEL=<model id>`, and `COPILOT_PROVIDER_MAX_PROMPT_TOKENS` / `COPILOT_PROVIDER_MAX_OUTPUT_TOKENS`, because Copilot does not know a local model's limits.
