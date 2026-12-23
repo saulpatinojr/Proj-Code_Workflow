@@ -2,7 +2,7 @@
 
 Verified 2026-10-18 against each vendor's official documentation. Every client was re-verified the same day after the first pass, and the versions installed on the reference machine were read from the programs themselves.
 
-This file records where each targeted AI client reads configuration that applies in every repository (**user level**), and the repository folders it reads (**workspace level**) where the orchestration templates need them. The setup script and the orchestration templates must follow it. Vendors moved several of these paths during 2026, so re-verify before changing either, and update the date above. A weekly workflow checks the facts in `client-facts.json` against the vendors' pages.
+This file records where each targeted AI client reads configuration that applies in every repository (**user level**), and the repository folders it reads (**workspace level**) where the orchestration templates need them. The setup script and the orchestration templates must follow it. Vendors moved several of these paths during 2026, so re-verify before changing either, and update the date above. A weekly workflow checks the facts in `client-facts.json` against the vendors' pages. The VS Code harness rows (Copilot, Codex, Local) were re-verified on 2026-12-23.
 
 `~` means the user profile: `%USERPROFILE%` on Windows, `$HOME` on macOS and Linux.
 
@@ -14,9 +14,9 @@ Several surfaces run the same engine and therefore read the same home folder.
 |---|---|---|---|
 | Claude Code extension in VS Code | Its own bundled copy of Claude Code | `~/.claude` | Reads the same settings, agents, skills, MCP and plugin files as the CLI, but offers only a subset of its commands and skills. |
 | Codex extension in VS Code (`openai.chatgpt`) | Its own bundled Codex | `~/.codex`, plus `~/.agents/skills` | Shares configuration with the CLI. Does not support plugins. |
-| GitHub Copilot in VS Code | Built into VS Code. The **Copilot harness** (Copilot SDK) is being rolled out as the default; the older **Local harness** will be removed in a future release. | `~/.copilot`, plus `~/.agents/skills` and `~/.claude/skills` | The two harnesses read different folders; see the tables below. |
+| GitHub Copilot in VS Code | Built into VS Code. The **Copilot harness** (Copilot SDK) is the one to use; the older **Local harness** is deprecated and will be removed in February 2027. | `~/.copilot`, plus `~/.agents/skills` and `~/.claude/skills` | The two harnesses read different folders; see the tables below. |
 | VS Code's agent interface: Chat view and Agents window, **Claude harness** | Claude Agent SDK | `~/.claude` | Enabled by default (`github.copilot.chat.claudeAgent.enabled`). |
-| VS Code's agent interface, **Codex harness** | The Codex extension, or the Agent Host integration | `AGENTS.md` and `.agents/skills`; whether it reads `~/.codex` is not documented | The Agent Host integration is experimental and off by default (`chat.agentHost.codexAgent.enabled`). Codex sessions from the extension run only in the main window, not the Agents window. |
+| VS Code's agent interface, **Codex harness** | The Codex extension, or the Agent Host integration | `AGENTS.md` and `.agents/skills`; whether it reads `~/.codex` is not documented | The built-in Agent Host integration is on by default (`chat.agentHost.codexAgent.enabled`) and works in the Chat view and the Agents window. The Codex extension is used in the Chat view instead when `chat.editor.codex.preferAgentHost` is off. |
 | Claude Code CLI, Claude desktop app (Code tab) | Claude Code | `~/.claude` | The desktop app's Cowork tab uses claude.ai settings, not `~/.claude`. |
 | Codex CLI, ChatGPT desktop app (Codex view) | Codex | `~/.codex`, plus `~/.agents/skills` | The standalone Codex app merged into the ChatGPT desktop app on 2026-07-09. |
 | Copilot CLI, GitHub Copilot app | Copilot CLI; the app is built on it | `~/.copilot`, plus `~/.agents/skills` | The app has been generally available since 2026-06-17 on Windows, macOS and Linux. |
@@ -46,7 +46,7 @@ Several surfaces run the same engine and therefore read the same home folder.
 | Codex: CLI, VS Code extension, ChatGPT desktop app | `~/.codex/agents/*.toml` | `.codex/agents/*.toml` | TOML. `name`, `description` and `developer_instructions` are required. | Markdown agents are not read. An agent file cannot set `sandbox_mode`, `approval_policy`, `model_provider` or `mcp_servers`. |
 | Copilot CLI | `~/.copilot/agents/`, as `.agent.md` or `.md` | `.github/agents/`, then `.claude/agents/`, each from the working directory up to the git root | Markdown with frontmatter. `description` is required. | Personal agents win a name clash. `~/.claude/agents` is not read. |
 | GitHub Copilot app | Not stated on any GitHub page as of 2026-11-07: the custom-agents page that said agents in `~/.copilot/agents/` reach the app was rewritten without it. The app is built on Copilot CLI, whose page lists `~/.copilot/agents/`; unverified for the app itself. | `.github/agents/` | As Copilot CLI | Chosen with the agent picker or `/agent`. |
-| VS Code, Copilot harness | `~/.copilot/agents` | `.github/agents` | `.agent.md` | Read only when `github.copilot.chat.cli.customAgents.enabled` is on, and it defaults to off. |
+| VS Code, Copilot harness | `~/.copilot/agents` | `.github/agents` | `.agent.md` | No setting is documented as needed since 2026-12-23. The earlier switch, `github.copilot.chat.cli.customAgents.enabled`, is no longer in VS Code's settings reference. |
 | VS Code, Local harness | VS Code profile storage | `.github/agents` | `.agent.md` | The `chat.agentFilesLocations` setting applies to this harness only and is deprecated. |
 | Kiro IDE and CLI | `~/.kiro/agents/<name>.md` or `.json` | `.kiro/agents/`, loaded only in a trusted workspace | Markdown with frontmatter, the body being the prompt, or JSON. No field is required; `name` defaults to the file name. | The workspace agent wins a name clash. CLI V2 reads JSON only. The IDE ignores an agent's `hooks` field. |
 | Antigravity App and CLI | `~/.gemini/config/agents/<name>.md` or `<name>/agent.md` | `.agents/agents/` | Markdown with frontmatter. `name` and `description` are required. | Optional: `tools`, `mainAgent` and `subagent` (both default true), `model`, `commandExecutionPolicy`, `mcpServers`, `skills`, `plugins`. Subagents nest up to 10 deep. |
@@ -212,7 +212,7 @@ Verified 2026-10-18 against docs.github.com.
 - Whether the Antigravity IDE reads custom agents from `~/.gemini/config/agents/`, which is announced but not documented.
 - Which global skills folder the Antigravity CLI reads.
 - Whether the GitHub Copilot app reads `~/.copilot/agents`, `~/.copilot/instructions` and `~/.copilot/hooks`.
-- In VS Code's Copilot harness: whether custom agents appear once `github.copilot.chat.cli.customAgents.enabled` is on, and whether `handoffs` work.
+- In VS Code's Copilot harness: whether custom agents appear with no setting changed, and whether `handoffs` work.
 - Which VS Code harness reads `~/.claude/skills`, and whether a skill installed in both `~/.claude/skills` and `~/.agents/skills` appears twice.
 - Whether the Kiro IDE runs global hooks from `~/.kiro/hooks/`, and whether Kiro custom agents load steering files and skills by default.
 - Whether the ChatGPT desktop app honours `CODEX_HOME`, and how Codex hooks are trusted outside the CLI.
